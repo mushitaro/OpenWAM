@@ -12,10 +12,11 @@ sys.path.append(os.path.abspath(os.path.join(current_dir, "../../../")))
 from backend.app.simulator.wam_generator import WAMGenerator
 from backend.app.models import SimConfig, EngineConfig, IntakeConfig, ExhaustLayoutType, HeadConfig, ExhaustConfig, EngineGeometry, ValveConfig, Section2Config
 from backend.app.models import HeatTransferConfig, FrictionConfig, CombustionConfig, SimulationConfig, EnvironmentConfig
+from backend.app.project_storage import project_dir, ensure_headroom
 
 class OpenWAMRunner:
-    def __init__(self, output_dir: str = "output"):
-        self.output_dir = output_dir
+    def __init__(self, output_dir: str = "dyno"):
+        self.output_dir = str(project_dir("active", "runtime", output_dir))
         self.openwam_exe = r"c:\Users\kazuh\OpenWAM\bin\release\OpenWAM.exe"
         os.makedirs(self.output_dir, exist_ok=True)
 
@@ -84,13 +85,14 @@ class OpenWAMRunner:
         return wam_path
 
     def _execute_openwam(self, wam_path: str):
+        ensure_headroom()
         cmd = [self.openwam_exe, wam_path]
         print(f"Executing: {' '.join(cmd)}")
         
         start_time = time.time()
         # Run and capture output
         try:
-            result = subprocess.run(cmd, capture_output=True, text=True, timeout=300) # 5 min timeout
+            result = subprocess.run(cmd, cwd=self.output_dir, capture_output=True, text=True, timeout=300) # 5 min timeout
             
             elapsed = time.time() - start_time
             print(f"Simulation completed in {elapsed:.2f}s")

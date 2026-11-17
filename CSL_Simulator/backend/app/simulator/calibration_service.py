@@ -6,12 +6,13 @@ import os
 import math
 from .mock_data_generator import MockDataGenerator
 from .output_parser import OpenWAMOutputParser
+from ..project_storage import project_dir
 
 class CalibrationService:
     def __init__(self, data_dir="backend/app/data", simulator_dir="CSL_Simulator"):
         self.data_dir = data_dir
-        self.simulator_dir = simulator_dir
-        self.mock_generator = MockDataGenerator(output_dir=simulator_dir)
+        self.simulator_dir = str(project_dir("active", "runtime", "calibration"))
+        self.mock_generator = MockDataGenerator(output_dir=self.simulator_dir, data_dir=data_dir)
         self.parser = OpenWAMOutputParser()
 
     def load_target_data(self):
@@ -22,7 +23,7 @@ class CalibrationService:
                 data = json.load(f)
             return pd.DataFrame(data)
         except Exception as e:
-            with open("error_log.txt", "a") as log:
+            with open(os.path.join(self.simulator_dir, "error_log.txt"), "a") as log:
                 log.write(f"Load Target Data Failed: {e}\n")
             raise
 

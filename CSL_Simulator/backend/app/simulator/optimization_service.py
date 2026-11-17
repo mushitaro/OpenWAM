@@ -53,6 +53,7 @@ class OptimizationService:
             from .simulation_service import SimulationService
             sim_service = SimulationService(data_dir, simulator_dir)
         self.svc = sim_service
+        self.simulator_dir = sim_service.output_dir
 
     # ------------------------------------------------------------------ maps
     def _load_maps(self):

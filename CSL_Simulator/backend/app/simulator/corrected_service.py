@@ -12,6 +12,7 @@ from pathlib import Path
 import shutil
 import time
 import uuid
+from ..project_storage import project_dir, ensure_headroom
 
 MODEL = "corrected_fv_v6_clock"
 REQUIRED = {"inputs/ports.txt", "inputs/network.txt", "inputs/geometry.txt",
@@ -36,7 +37,7 @@ def save(path, value):
 class CorrectedService:
     def __init__(self, repo):
         self.repo = Path(repo)
-        self.home = self.repo / "build" / "corrected_ve_evaluations"
+        self.home = project_dir("active", "corrected_ve_evaluations")
         self.home.mkdir(parents=True, exist_ok=True)
         self.tasks = set()
         self.lock = asyncio.Lock()
@@ -61,6 +62,7 @@ class CorrectedService:
                           for k, v in self.registry().items()]}
 
     async def command(self, args, timeout):
+        ensure_headroom()
         proc = await asyncio.create_subprocess_exec(
             *map(str, args), stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
             **({"creationflags": 0x08000000} if os.name == "nt" else {}))

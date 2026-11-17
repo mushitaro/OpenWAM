@@ -15,6 +15,7 @@ from . import calibration_constants as calib
 from . import metrics as M
 from .output_parser import OpenWAMOutputParser
 from ..store import get_run_store, extract_geometry
+from ..project_storage import cache_dir, legacy_output_dir, ensure_headroom, cache_write_allowed
 
 APP_VERSION = "csl-ux-app/m1"
 
@@ -41,7 +42,8 @@ class SimulationService:
         self.simulator_dir = simulator_dir
         # repo root = one level above CSL_Simulator (the worktree root)
         self.repo_root = os.path.dirname(simulator_dir)
-        self._cache_dir = os.environ.get("OPENWAM_CACHE_DIR") or os.path.join(self.repo_root, ".sim_cache")
+        self._cache_dir = str(cache_dir())
+        self.output_dir = str(legacy_output_dir(self.repo_root))
         self._exe_path = None
         # per-cylinder trapped mass at VE=100% (recomputed per run); default =
         # the ECU rf reference (Stage 74, owner-approved; CSL_MREF_LEGACY=1
@@ -206,6 +208,7 @@ class SimulationService:
                 except OSError:
                     pass
 
+        ensure_headroom()
         t0 = time.monotonic()
         ok = 0
         proc = None
@@ -224,6 +227,7 @@ class SimulationService:
                     break                                   # ended on its own
                 except asyncio.TimeoutError:
                     pass
+                ensure_headroom(2 * 1024**3)
                 if time.monotonic() - t0 > timeout:
                     # a timed-out run is NOT a converged result -- flag it so
                     # its partial log never poisons the deck cache below.
@@ -294,7 +298,7 @@ class SimulationService:
             text = open(log_path, encoding="utf-8", errors="replace").read()
         except OSError:
             text = ""
-        if key and not timed_out:
+        if key and not timed_out and cache_write_allowed(self._cache_dir, os.path.getsize(log_path)):
             # atomic (tmp + replace): a reader never sees a torn cache entry.
             # timed_out runs are excluded -- their partial log is not a result.
             try:
@@ -465,9 +469,9 @@ class SimulationService:
                 # --- generate deck (WOT uses the validated 20deg BTDC) & run ---
                 sub = f"{model_name}_{run_id}_{int(rpm)}_{int(load_tps)}"
                 wam_filename = f"{sub}.wam"
-                wam_path = os.path.join(self.simulator_dir, wam_filename)
-                log_path = os.path.join(self.simulator_dir, sub + ".log")
-                gen = WAMGenerator(point_config, self.simulator_dir)
+                wam_path = os.path.join(self.output_dir, wam_filename)
+                log_path = os.path.join(self.output_dir, sub + ".log")
+                gen = WAMGenerator(point_config, self.output_dir)
                 # calibrated sigma(pedal) table (deck-baked operating angle)
                 gen._sigma_bp = calib.thr_sigma_points(cal)
                 # Stage 69: physical ignition from KF_TZ_GRUND (two-stage
@@ -487,13 +491,13 @@ class SimulationService:
                     # 'timeout' under the fixed-40-cycle protocol (they are the
                     # cells the map was ALWAYS re-burning). Capped at 3x.
                     _cell_to = _BASE_TIMEOUT * min(3.0, max(1.0, 2700.0 / max(rpm, 1.0)))
-                    output = await self._run_solver(exe_path, wam_filename, self.simulator_dir,
+                    output = await self._run_solver(exe_path, wam_filename, self.output_dir,
                                                     sim_env, log_path, content,
                                                     timeout=_cell_to)
                 finally:
                     # clean the deck, log, AND the solver's DAT outputs (the solver
                     # writes <sub>AVG.DAT / <sub>INS.DAT next to the deck).
-                    _base = os.path.join(self.simulator_dir, sub)
+                    _base = os.path.join(self.output_dir, sub)
                     for p in (wam_path, log_path, _base + "AVG.DAT", _base + "INS.DAT"):
                         try:
                             os.remove(p)
@@ -798,7 +802,7 @@ class SimulationService:
         # monitor only the pipes we actually return: intake runners + exhaust
         # ports + collector outlets (one wave per cylinder + collector).
         _ign = M.ignition_for(maps, rpm, load)   # Stage 69: KF_TZ_GRUND input
-        _disc = WAMGenerator(point_config, self.simulator_dir)
+        _disc = WAMGenerator(point_config, self.output_dir)
         _disc._sigma_bp = _sigma_bp
         _disc.generate(ignition_timing=_ign)
         pipe_labels = {pid: _disc.pipes[pid].get("label", f"pipe{pid}") for pid in _disc.pipes}
@@ -818,7 +822,7 @@ class SimulationService:
                            r"|Muf_Pass\d|Tail_1$)")
         mon_pids = sorted(pid for pid, lab in pipe_labels.items() if _keep.match(lab))
 
-        gen = WAMGenerator(point_config, self.simulator_dir)
+        gen = WAMGenerator(point_config, self.output_dir)
         gen._sigma_bp = _sigma_bp
         gen._fast_output_override = False                  # pipe monitoring ON
         # duration line = "<INS angular period, deg> <run length, cycles>". Token1
@@ -859,16 +863,16 @@ class SimulationService:
 
         sub = f"{model_name}_{run_id}_{int(rpm)}_{int(load)}"
         wam_filename = f"{sub}.wam"
-        wam_path = os.path.join(self.simulator_dir, wam_filename)
-        log_path = os.path.join(self.simulator_dir, sub + ".log")
-        ins_path = os.path.join(self.simulator_dir, sub + "INS.DAT")
+        wam_path = os.path.join(self.output_dir, wam_filename)
+        log_path = os.path.join(self.output_dir, sub + ".log")
+        ins_path = os.path.join(self.output_dir, sub + "INS.DAT")
         with open(wam_path, "w") as f:
             f.write(content)
 
         df = None
         try:
             solver_task = asyncio.create_task(
-                self._run_solver(exe, wam_filename, self.simulator_dir, env, log_path,
+                self._run_solver(exe, wam_filename, self.output_dir, env, log_path,
                                  content, timeout=600, early_stop=False, no_cache=True))
             self._register_tasks([solver_task])
             try:
@@ -884,7 +888,7 @@ class SimulationService:
                 df = OpenWAMOutputParser.parse_ins_dat(ins_path)
         finally:
             for p in (wam_path, log_path,
-                      os.path.join(self.simulator_dir, sub + "AVG.DAT"), ins_path):
+                      os.path.join(self.output_dir, sub + "AVG.DAT"), ins_path):
                 try:
                     os.remove(p)
                 except OSError:
@@ -967,8 +971,10 @@ class SimulationService:
         }
         try:
             os.makedirs(self._cache_dir, exist_ok=True)
-            with open(wpath, "w", encoding="utf-8") as f:
-                json.dump(result, f)
+            cache_text = json.dumps(result)
+            if cache_write_allowed(self._cache_dir, len(cache_text.encode("utf-8"))):
+                with open(wpath, "w", encoding="utf-8") as f:
+                    f.write(cache_text)
         except OSError:
             pass
         return result
