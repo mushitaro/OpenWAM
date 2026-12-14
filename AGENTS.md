@@ -11,3 +11,4 @@ application output paths. Validation branches retain their historical solver;
 do not launch their old data-producing scripts with checkout-local destinations.
 Set their explicit output directory beneath the shared root before any authorized run.
 Observe the user's current calculation limits and scientific acceptance criteria.
+The light VE map kernel is in `Source/LightVE`; before working on it or comparing it with the other models, read the handover section at the top of `Source/LightVE/README.md`.
