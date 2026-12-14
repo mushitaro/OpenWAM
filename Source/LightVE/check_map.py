@@ -125,13 +125,13 @@ def main():
     print(summary)
 
     os.makedirs(folder, exist_ok=True)
-    report = ("# light_ve VANOS表の変更案の確認\n\n"
-              "- 目的: DMEのVANOS表の節点の値を変えた案を、DMEと同じ補間で各運転点の角度に直し、同じモデルで純正の表と比べる。\n"
+    report = ("# light_ve VANOSマップの変更案の確認\n\n"
+              "- 目的: VANOSマップのセルの値を変えた案を、DMEと同じ補間で各運転点の角度に直し、同じモデルで純正の表と比べる。\n"
               f"- 担当: Claude（Cowork）  実行ID: {datetime.datetime.now().strftime('%Y%m%dT%H%M%S')}\n"
               f"- 実行: `python Source/LightVE/check_map.py {' '.join(sys.argv[1:])}`\n"
               f"- 計算核: Source/LightVE/light_ve.cpp sha256 {sha(os.path.join(HERE, 'light_ve.cpp'))[:16]}  実行ファイル {exe()}\n"
               f"- 入力: active/app_data/csl_ecu_maps.json sha256 {sha(os.path.join(data_dir, 'csl_ecu_maps.json'))[:16]}、"
-              f"VANOS表の出所 {maps.get('vanos_provenance', {}).get('source')} sha256 {str(maps.get('vanos_provenance', {}).get('sha256'))[:16]}\n"
+              f"VANOSマップの出所 {maps.get('vanos_provenance', {}).get('source')} sha256 {str(maps.get('vanos_provenance', {}).get('sha256'))[:16]}\n"
               f"- 大気: 気圧 {float(kv['p_amb']) / 100:.1f} mbar、吸気温 {float(kv['T_amb']) - 273.15:.1f} ℃（表の基準は 960.5 mbar・20 ℃）。\n"
               "- table x は、表の値にモデルの流入空気の比（変更後 ÷ 純正）を掛けた見込み。実車で確かめた値ではない。DMEには書いていない。\n\n"
               "```\n" + summary + "\n```\n")

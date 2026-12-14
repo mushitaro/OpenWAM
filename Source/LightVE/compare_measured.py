@@ -108,7 +108,7 @@ def main():
               f"- 実行: `python Source/LightVE/compare_measured.py {' '.join(sys.argv[1:])}`\n"
               f"- 計算核: Source/LightVE/light_ve.cpp sha256 {sha(os.path.join(HERE, 'light_ve.cpp'))[:16]}  実行ファイル {exe()}\n"
               f"- 入力: active/build/ve_accuracy_20261110/scored_cells.json sha256 {sha(src)[:16]}（採点 {len(doc['scored'])} セル、参考 {len(doc['reference_ro_below_1'])} セル）\n"
-              "- 条件: 同フォルダの PREREG.md に合わせ、回転と開度は表の節点（開度 × 補正係数）、VANOSは表の値、大気圧と外気温はそのセルの中央値。\n"
+              "- 条件: 同フォルダの PREREG.md に合わせ、回転と開度は表のブレークポイント（開度 × 補正係数）、VANOSは表の値、大気圧と外気温はそのセルの中央値。\n"
               "- 比較量: モデルの流入空気（inlet_pct）と実測の空気量（measured_pct）。単位はECUの充填効率（%）。\n\n"
               "```\n" + summary + "\n```\n")
     with open(os.path.join(folder, "results.csv"), "w", newline="", encoding="utf-8") as f:

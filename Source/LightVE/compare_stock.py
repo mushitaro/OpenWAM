@@ -114,13 +114,13 @@ def main():
     keys = ["rpm", "ro", "in_spread", "ex_spread", "rf_ecu_pct", "inlet_pct", "fresh_pct", "total_pct", "residual_pct", "runner_p_ratio",
             "backpressure_bar", "airbox_fill_pct", "err_pct", "converged", "cycles", "last_change_pct", "mass_bal", "energy_bal", "wall_s", "error"]
     report = ("# light_ve と ECU充填効率表の照合（純正VANOS角）\n\n"
-                f"- 目的: 軽い計算核 light_ve を、ECUの充填効率表 kf_rf_soll の節点で純正VANOS角のまま回し、表の値と比べる。"
-                f"対象は{'相対開口面積 ' + only + ' の行' if only else '全節点'}{'、回転数 ' + cols + ' の列' if cols else ''}。\n"
+                f"- 目的: 軽い計算核 light_ve を、ECUの充填効率表 kf_rf_soll のブレークポイントで純正VANOS角のまま回し、表の値と比べる。"
+                f"対象は{'相対開口面積 ' + only + ' の行' if only else '全480点'}{'、回転数 ' + cols + ' の列' if cols else ''}。\n"
                 f"- 担当: Claude（Cowork）  実行ID: {datetime.datetime.now().strftime('%Y%m%dT%H%M%S')}\n"
                 f"- 実行: `python Source/LightVE/compare_stock.py {' '.join(sys.argv[1:])}`\n"
                 f"- 計算核: Source/LightVE/light_ve.cpp sha256 {sha(os.path.join(HERE, 'light_ve.cpp'))[:16]}  実行ファイル {exe()}\n"
                 f"- 入力: active/app_data/csl_ecu_maps.json sha256 {sha(os.path.join(data_dir, 'csl_ecu_maps.json'))[:16]}、"
-                f"VANOS表の出所 {maps.get('vanos_provenance', {}).get('source')} sha256 {str(maps.get('vanos_provenance', {}).get('sha256'))[:16]}\n"
+                f"VANOSマップの出所 {maps.get('vanos_provenance', {}).get('source')} sha256 {str(maps.get('vanos_provenance', {}).get('sha256'))[:16]}\n"
                 "- 比較量: モデルの流入空気（inlet_pct、ファンネル入口を通った空気）とECU表（rf_ecu_pct）。捕捉新気は fresh_pct。単位はECUの充填効率（%）。\n"
                 "- 基準: DME表（補正後）。おおよそRO 0.5以上・2000〜6000rpm（全開を含む）は実走の lambda integrator で補正した値で、実車の値。範囲の外は評価に使わない。\n"
                 f"- 大気: 気圧 {float(kv['p_amb']) / 100:.1f} mbar、吸気温 {float(kv['T_amb']) - 273.15:.1f} ℃。表の基準は 960.5 mbar・20 ℃（RF_PT_KORR が 1 になる点。TUNER docs/ecu-logic/10-load-path.md §4.5）。\n\n"

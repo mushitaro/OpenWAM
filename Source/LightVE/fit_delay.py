@@ -62,12 +62,12 @@ def main():
     os.makedirs(folder, exist_ok=True)
     keys = ["ex_delay", "rpm", "rf_ecu_pct", "inlet_pct", "fresh_pct", "residual_pct", "err_pct", "converged", "cycles", "mass_bal", "energy_bal"]
     report = ("# light_ve の排気の波の遅れ補正（ex_delay）の合わせ込み\n\n"
-              "- 目的: 排気の波が届く時刻の補正値 ex_delay を、ECU充填効率表の節点（純正VANOS角）の流入空気に合わせる。\n"
+              "- 目的: 排気の波が届く時刻の補正値 ex_delay を、ECU充填効率表のブレークポイント（純正VANOS角）の流入空気に合わせる。\n"
               f"- 担当: Claude（Cowork）  実行ID: {datetime.datetime.now().strftime('%Y%m%dT%H%M%S')}\n"
               f"- 実行: `python Source/LightVE/fit_delay.py {' '.join(sys.argv[1:])}`\n"
               f"- 計算核: Source/LightVE/light_ve.cpp sha256 {sha(os.path.join(HERE, 'light_ve.cpp'))[:16]}  実行ファイル {exe()}\n"
               f"- 入力: active/app_data/csl_ecu_maps.json sha256 {sha(os.path.join(data_dir, 'csl_ecu_maps.json'))[:16]}、"
-              f"VANOS表の出所 {maps.get('vanos_provenance', {}).get('source')} sha256 {str(maps.get('vanos_provenance', {}).get('sha256'))[:16]}\n"
+              f"VANOSマップの出所 {maps.get('vanos_provenance', {}).get('source')} sha256 {str(maps.get('vanos_provenance', {}).get('sha256'))[:16]}\n"
               f"- 条件: 相対開口面積 {ro_node:g}。ex_delay は集合部からクロスパイプまでに足す長さ（mm）で、寸法ではなく補正値。\n"
               f"- 結果: 誤差（モデルの流入空気 ÷ ECU表 − 1）の二乗和が最小になるのは **ex_delay = {best:g} mm**。\\* は未収束。\n\n" + table + "\n")
     with open(os.path.join(folder, "scan.csv"), "w", newline="", encoding="utf-8") as f:

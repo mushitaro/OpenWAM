@@ -147,7 +147,7 @@ def main():
               f"- 実行: `python Source/LightVE/trace.py {' '.join(sys.argv[1:])}`\n"
               f"- 計算核: Source/LightVE/light_ve.cpp sha256 {sha(os.path.join(HERE, 'light_ve.cpp'))[:16]}  実行ファイル {exe()}\n"
               f"- 入力: active/app_data/csl_ecu_maps.json sha256 {sha(os.path.join(data_dir, 'csl_ecu_maps.json'))[:16]}、"
-              f"VANOS表の出所 {maps.get('vanos_provenance', {}).get('source')} sha256 {str(maps.get('vanos_provenance', {}).get('sha256'))[:16]}\n"
+              f"VANOSマップの出所 {maps.get('vanos_provenance', {}).get('source')} sha256 {str(maps.get('vanos_provenance', {}).get('sha256'))[:16]}\n"
               f"- 条件: 相対開口面積 {ro_node:g}、1番気筒。結果が出たあとの1周期を1°刻みの時間平均で記録。\n"
               "- 中身: trace_<rpm>.csv（角度は排気上死点が0、弁の流量は吸気が筒内向き・排気が筒外向きを正）、summary.csv"
               + ("、pressures.png" if has_fig else "") + "。\n"

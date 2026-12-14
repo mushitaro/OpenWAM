@@ -121,12 +121,12 @@ def main():
     keys = ["rpm", "ro", "in_spread", "ex_spread", "stock", "inlet_pct", "fresh_pct", "total_pct", "residual_pct", "p_ivc_bar", "T_ivc_K",
             "converged", "cycles", "last_change_pct", "mass_bal", "energy_bal", "wall_s", "error"]
     report = ("# light_ve カム角の総当たり\n\n"
-              "- 目的: ECU表の節点で吸気・排気のスプレッド角を総当たりし、流入空気と捕捉新気が最大になる組を、同じモデルの純正VANOS角の値と並べる。\n"
+              "- 目的: ECU表のブレークポイントで吸気・排気のスプレッド角を総当たりし、流入空気と捕捉新気が最大になる組を、同じモデルの純正VANOS角の値と並べる。\n"
               f"- 担当: Claude（Cowork）  実行ID: {datetime.datetime.now().strftime('%Y%m%dT%H%M%S')}\n"
               f"- 実行: `python Source/LightVE/cam_grid.py {' '.join(sys.argv[1:])}`\n"
               f"- 計算核: Source/LightVE/light_ve.cpp sha256 {sha(os.path.join(HERE, 'light_ve.cpp'))[:16]}  実行ファイル {exe()}\n"
               f"- 入力: active/app_data/csl_ecu_maps.json sha256 {sha(os.path.join(data_dir, 'csl_ecu_maps.json'))[:16]}、"
-              f"VANOS表の出所 {maps.get('vanos_provenance', {}).get('source')} sha256 {str(maps.get('vanos_provenance', {}).get('sha256'))[:16]}\n"
+              f"VANOSマップの出所 {maps.get('vanos_provenance', {}).get('source')} sha256 {str(maps.get('vanos_provenance', {}).get('sha256'))[:16]}\n"
               f"- 大気: 気圧 {float(kv['p_amb']) / 100:.1f} mbar、吸気温 {float(kv['T_amb']) - 273.15:.1f} ℃（表の基準は 960.5 mbar・20 ℃）。\n"
               "- 角度はDMEのスプレッド角。オーバーラップは 260 − 吸気 − 排気。実車で確かめた値ではない。\n\n"
               "```\n" + summary + "\n```\n")
