@@ -66,7 +66,8 @@ def main():
             return kept[(rpm, ro)]
         if time.time() - t0 > budget:
             return None
-        cam_in, cam_ex = vanos_target(maps["kf_evan1_soll"], rpm, ro), vanos_target(maps["kf_avan1_soll"], rpm, ro)
+        aq = ro * ro_factor(rpm)   # the VANOS maps are looked up with aq_rel, the fill table with the opening on its own axis
+        cam_in, cam_ex = vanos_target(maps["kf_evan1_soll"], rpm, aq), vanos_target(maps["kf_avan1_soll"], rpm, aq)
         r = run([f"rpm={rpm}", f"ro={ro}", f"ro_factor={ro_factor(rpm)}", f"in={cam_in}", f"ex={cam_ex}", "cycles=40", *extra])
         row = {"rpm": rpm, "ro": ro, "in_spread": cam_in, "ex_spread": cam_ex, "rf_ecu_pct": ecu, "tag": tag, **r}
         if cache:

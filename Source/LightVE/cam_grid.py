@@ -1,13 +1,15 @@
 """Cam-angle grid at table nodes: light_ve at every (intake, exhaust) spread pair, kept in the project data root.
 
 usage: python cam_grid.py name=<label> [rpm=2400,2700,3100,3900] [ro=100 or ro=45,65,85,100] [in=70,80,...,130] [ex=83,94,105,116,128]
-                          [jobs=4] [cache=<file> budget=<seconds>] [any light_ve key=value]
+                          [snap=0] [jobs=4] [cache=<file> budget=<seconds>] [any light_ve key=value]
 
 Writes results.csv, best.csv and REPORT.md once, at the end, to active/light_ve_cam_grid_<label>_<date>; an existing result is never overwritten.
 best.csv has one line per node: the stock pair, the pair with the most trapped fresh air, and the table value scaled by the model's
 inlet-air ratio best / stock (an estimate of the table at the new angles, not a measured value).
 The model runs at the state the ECU table refers to (960.5 mbar, 20 degC) unless p_amb= / T_amb= are given.
 The stock angles of each node are run as well, so the gain of the best pair is against the same model.
+rpm= is moved to the nearest node of the fill table; with snap=0 the given rpm is run as it is, and the table value and
+the stock angles are interpolated the way the DME interpolates its maps.
 With cache= finished cells are kept in a work file, so a run stopped by budget= continues where it left off.
 """
 import concurrent.futures as cf, csv, datetime, hashlib, json, os, sys, threading, time
@@ -31,7 +33,7 @@ def main():
     ro_want = [float(x) for x in kv.pop("ro", "100").split(",")]
     ins = [float(x) for x in kv.pop("in", "70,80,90,100,110,120,130").split(",")]
     exs = [float(x) for x in kv.pop("ex", "83,94,105,116,128").split(",")]
-    cache, budget = kv.pop("cache", None), float(kv.pop("budget", "inf"))
+    cache, budget, snap = kv.pop("cache", None), float(kv.pop("budget", "inf")), kv.pop("snap", "1") != "0"
     kv.setdefault("p_amb", "96050"); kv.setdefault("T_amb", "293.15")   # the table's reference state (RF_PT_KORR = 1)
     extra = [f"{k}={v}" for k, v in kv.items()]
     ensure_headroom()
@@ -44,9 +46,10 @@ def main():
     maps = load_maps(data_dir)
     rf = maps["kf_rf_soll"]
     ros = [min(rf["y_axis"], key=lambda y: abs(y - r)) for r in ro_want]
-    nodes = [(min(rf["x_axis"], key=lambda x: abs(x - r)), ro) for ro in ros for r in rpms]   # (rpm, relative opening)
-    stock = {n: (vanos_target(maps["kf_evan1_soll"], *n), vanos_target(maps["kf_avan1_soll"], *n)) for n in nodes}
-    table = {n: 100.0 * rf["values"][rf["y_axis"].index(n[1])][rf["x_axis"].index(n[0])] for n in nodes}
+    nodes = [(min(rf["x_axis"], key=lambda x: abs(x - r)) if snap else r, ro) for ro in ros for r in rpms]   # (rpm, relative opening)
+    aq = lambda n: (n[0], n[1] * ro_factor(n[0]))   # the VANOS maps are looked up with aq_rel, the fill table with its own opening
+    stock = {n: (vanos_target(maps["kf_evan1_soll"], *aq(n)), vanos_target(maps["kf_avan1_soll"], *aq(n))) for n in nodes}
+    table = {n: 100.0 * vanos_target(rf, *n) for n in nodes}   # the node value at a node, interpolated between nodes
     cells = [(n, ci, ce, False) for n in nodes for ci in ins for ce in exs] + [(n, *stock[n], True) for n in nodes]
     t0 = time.time()
     tag = lambda ro: " ".join([sha(os.path.join(HERE, "light_ve.cpp"))[:8], f"ro={ro}", *extra])
