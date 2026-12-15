@@ -127,6 +127,7 @@ def main():
               f"- 計算核: Source/LightVE/light_ve.cpp sha256 {sha(os.path.join(HERE, 'light_ve.cpp'))[:16]}  実行ファイル {exe()}\n"
               f"- 入力: active/app_data/csl_ecu_maps.json sha256 {sha(os.path.join(data_dir, 'csl_ecu_maps.json'))[:16]}、"
               f"VANOSマップの出所 {maps.get('vanos_provenance', {}).get('source')} sha256 {str(maps.get('vanos_provenance', {}).get('sha256'))[:16]}\n"
+              f"- 等圧管とICV: {'あり（rail=1。ICVの取り分はDMEの表から決め、残りの開口をスロットルに置く）' if float(kv.get('rail', 0)) else 'なし（開口は全部、各気筒のスロットルに置く）'}。\n"
               f"- 大気: 気圧 {float(kv['p_amb']) / 100:.1f} mbar、吸気温 {float(kv['T_amb']) - 273.15:.1f} ℃（表の基準は 960.5 mbar・20 ℃）。\n"
               "- 角度はDMEのスプレッド角。オーバーラップは 260 − 吸気 − 排気。実車で確かめた値ではない。\n\n"
               "```\n" + summary + "\n```\n")
