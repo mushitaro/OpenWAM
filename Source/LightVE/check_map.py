@@ -2,9 +2,12 @@
 
 usage: python check_map.py name=<label> in=2200:90,2700:105 ex=2100:128,2400:115 [rows=45,65,85] [rpm=2100,...,5300] [ro=100]
                            [jobs=4] [cache=<file> budget=<seconds>] [any light_ve key=value]
+       python check_map.py name=<label> cells=<file.json> [rpm=...] [ro=...] ...
 
 in= / ex= replace the listed breakpoints (rpm:display angle) of the intake / exhaust map in the listed load rows; every other
-cell stays stock. The angles at an operating point come from the interpolation the project uses for the DME maps
+cell stays stock. cells= gives every changed cell in a file instead, so each load row can have its own values:
+{"intake": {"45": {"2200": 90}, "30": {"2200": 90, "3100": 100}}, "exhaust": {...}} (load row -> rpm -> display angle).
+The angles at an operating point come from the interpolation the project uses for the DME maps
 (app.calibration_maps.vanos_target) at aq_rel = opening x factor(rpm), so points between breakpoints get the angles the
 DME would command. rows= are rows of the VANOS maps (aq_rel), ro= are rows of the fill table.
 Writes results.csv, map.json (the changed rows, stock and new) and REPORT.md once, at the end, to
@@ -28,16 +31,16 @@ def sha(path):
     return hashlib.sha256(open(path, "rb").read()).hexdigest()
 
 
-def changed(stock, cells, rows, key):
-    """A copy of one map with the listed breakpoints replaced in the listed load rows."""
+def changed(stock, per_row, key):
+    """A copy of one map with the listed cells replaced. per_row: {load row of the map: {rpm breakpoint: display angle}}."""
     new = copy.deepcopy(stock)
     lo, hi = LIMITS[key]
-    for rpm, angle in cells.items():
-        if rpm not in new["x_axis"]:
-            raise SystemExit(f"{key}: {rpm:g} rpm is not a breakpoint of this map: {new['x_axis']}")
-        if angle != round(angle) or not lo <= angle <= hi:
-            raise SystemExit(f"{key}: {angle:g} is outside what the map can hold ({lo} to {hi}, whole degrees)")
-        for row in rows:
+    for row, cells in per_row.items():
+        for rpm, angle in cells.items():
+            if rpm not in new["x_axis"]:
+                raise SystemExit(f"{key}: {rpm:g} rpm is not a breakpoint of this map: {new['x_axis']}")
+            if angle != round(angle) or not lo <= angle <= hi:
+                raise SystemExit(f"{key}: {angle:g} is outside what the map can hold ({lo} to {hi}, whole degrees)")
             new["values"][new["y_axis"].index(row)][new["x_axis"].index(rpm)] = angle
     return new
 
@@ -47,7 +50,7 @@ def main():
     name, jobs = kv.pop("name", ""), int(kv.pop("jobs", os.cpu_count() or 1))
     cells_in = {float(k): float(v) for k, v in (c.split(":") for c in kv.pop("in", "").split(",") if c)}
     cells_ex = {float(k): float(v) for k, v in (c.split(":") for c in kv.pop("ex", "").split(",") if c)}
-    rows_want = [float(x) for x in kv.pop("rows", "45,65,85").split(",")]
+    rows_want, cells_file = [float(x) for x in kv.pop("rows", "45,65,85").split(",")], kv.pop("cells", None)
     rpms = [float(x) for x in kv.pop("rpm", "2100,2200,2400,2700,2900,3100,3900,4600,5300").split(",")]
     ro_want = [float(x) for x in kv.pop("ro", "100").split(",")]
     cache, budget = kv.pop("cache", None), float(kv.pop("budget", "inf"))
@@ -62,8 +65,14 @@ def main():
     data_dir = os.path.join(str(data_root()), "active", "app_data")
     maps = load_maps(data_dir)
     rf, stock_in, stock_ex = maps["kf_rf_soll"], maps["kf_evan1_soll"], maps["kf_avan1_soll"]
-    rows = [min(stock_in["y_axis"], key=lambda y: abs(y - r)) for r in rows_want]
-    new_in, new_ex = changed(stock_in, cells_in, rows, "kf_evan1_soll"), changed(stock_ex, cells_ex, rows, "kf_avan1_soll")
+    near = lambda r: min(stock_in["y_axis"], key=lambda y: abs(y - float(r)))      # the load row of the maps nearest to a number
+    if cells_file:
+        spec = json.load(open(cells_file, encoding="utf-8"))
+        per_in, per_ex = ({near(y): {float(r): float(a) for r, a in c.items()} for y, c in spec.get(k, {}).items()} for k in ("intake", "exhaust"))
+    else:
+        per_in, per_ex = {near(r): cells_in for r in rows_want}, {near(r): cells_ex for r in rows_want}
+    rows = sorted(set(per_in) | set(per_ex))
+    new_in, new_ex = changed(stock_in, per_in, "kf_evan1_soll"), changed(stock_ex, per_ex, "kf_avan1_soll")
     ros = [min(rf["y_axis"], key=lambda y: abs(y - r)) for r in ro_want]
     points = [(rpm, ro) for ro in ros for rpm in rpms]
     aq = lambda p: (p[0], p[1] * ro_factor(p[0]))   # the VANOS maps are looked up with aq_rel, the fill table with its own opening
@@ -112,9 +121,9 @@ def main():
     good = [r for r in res.values() if "error" not in r]
     lines = [f"cells {len(res)}  errors {len(res) - len(good)}  not converged {sum(not r['converged'] for r in good)}  "
              f"worst mass balance {max(r['mass_bal'] for r in good):.1e}  cpu {sum(r['wall_s'] for r in good):.0f} s", "",
-             "changed cells (load rows " + ", ".join(f"{r:g}" for r in rows) + "):",
-             "  intake  " + (", ".join(f"{k:g} rpm -> {v:g}" for k, v in sorted(cells_in.items())) or "none"),
-             "  exhaust " + (", ".join(f"{k:g} rpm -> {v:g}" for k, v in sorted(cells_ex.items())) or "none"), "",
+             "changed cells (load row: rpm -> display angle):",
+             *[f"  {r:5.1f} %  intake  " + (", ".join(f"{k:g} -> {v:g}" for k, v in sorted(per_in.get(r, {}).items())) or "none") +
+               "   exhaust " + (", ".join(f"{k:g} -> {v:g}" for k, v in sorted(per_ex.get(r, {}).items())) or "none") for r in rows], "",
              "trapped fresh air and inlet air [% rf] with the stock map and with the changed map   (* = not converged)",
              "   rpm     RO  table | stock in/ex   inlet  fresh | new in/ex     inlet  fresh   gain | table x"]
     star = lambda v: " " if v else "*"
@@ -141,10 +150,10 @@ def main():
         w.writerows(out)
     with open(os.path.join(folder, "map.json"), "w", encoding="utf-8") as f:
         json.dump({"rows_load_pct": rows,
-                   "intake": {"x_axis": stock_in["x_axis"], "changed": {f"{k:g}": v for k, v in sorted(cells_in.items())},
+                   "intake": {"x_axis": stock_in["x_axis"], "changed": {f"{r:g}": {f"{k:g}": v for k, v in sorted(c.items())} for r, c in sorted(per_in.items())},
                               "stock": {f"{r:g}": stock_in["values"][stock_in["y_axis"].index(r)] for r in rows},
                               "new": {f"{r:g}": new_in["values"][new_in["y_axis"].index(r)] for r in rows}},
-                   "exhaust": {"x_axis": stock_ex["x_axis"], "changed": {f"{k:g}": v for k, v in sorted(cells_ex.items())},
+                   "exhaust": {"x_axis": stock_ex["x_axis"], "changed": {f"{r:g}": {f"{k:g}": v for k, v in sorted(c.items())} for r, c in sorted(per_ex.items())},
                                "stock": {f"{r:g}": stock_ex["values"][stock_ex["y_axis"].index(r)] for r in rows},
                                "new": {f"{r:g}": new_ex["values"][new_ex["y_axis"].index(r)] for r in rows}}}, f, ensure_ascii=False, indent=1)
     with open(done, "w", encoding="utf-8", newline="\n") as f:
