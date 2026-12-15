@@ -13,6 +13,8 @@
 //   junctions  zero volume, enthalpy and composition mixed; equal pressure, or (merge=1) the collector and
 //              crosspipe section take the momentum balance of the merging streams
 //   airbox     optional: one volume, or a pipe along the cylinder row that trumpets and duct open into sideways
+//   rail       optional: pressure-equalising rail along the cylinder row, one branch pipe from each runner just after its
+//              throttle, and a return hose from the middle of the rail through the idle valve (ICV) to the airbox side
 //   cylinder   0D, Wiebe heat release, Woschni wall heat
 //
 // Build: g++ -O2 -std=c++17 -o light_ve light_ve.cpp
@@ -391,6 +393,11 @@ static Par defaults() {
   v["airbox"] = 0; v["duct_len"] = 400; v["duct_d"] = 190; v["duct_exit_w"] = 550; v["duct_exit_h"] = 190; v["duct_end"] = 0;
   v["box_vol_l"] = 22.9; v["box_len"] = 550; v["cyl_pitch"] = 91;
   v["trumpet_len"] = 170; v["trumpet_d0"] = 70; v["bore_itb"] = 52; v["runner_len"] = 70; v["port_in_len"] = 105;
+  // equalising rail and idle valve [mm]. rail 0: none (each runner is fed by its own throttle only).
+  //   1: rail along the row; a branch pipe from each runner, tap_x after the throttle; return hose from the middle of the rail to the idle valve.
+  // icv_mm2: the idle valve's share of the DME's opening area (AQ_ABS_LLS). The throttles get the rest of ro, so the total area is the same.
+  v["rail"] = 0; v["rail_d"] = 21; v["rail_len"] = 570; v["tap_d"] = 10; v["tap_len"] = 50; v["tap_x"] = 10;
+  v["ret_d"] = 21; v["ret_len"] = 550; v["icv_mm2"] = 0;
   // exhaust [mm]
   v["port_ex_len"] = 90; v["prim_len"] = 300; v["prim_d"] = 37.6; v["col_d"] = 65; v["col_len"] = 90;
   v["xpipe"] = 1; v["xsec_len"] = 30;   // crosspipe: 1 = one 4-way node, 2 = measured 30 mm common section, 0 = independent banks
@@ -492,21 +499,31 @@ struct Engine {
 // ---------------------------------------------------------------- model
 struct Model {
   Engine E; Par P;
-  std::vector<Pipe> duct, box, trumpet, runner, prim, col, mid, xsec, post, rear, res, out, hx, pass, tail;
+  std::vector<Pipe> duct, box, trumpet, runner, rail, tap, ret, prim, col, mid, xsec, post, rear, res, out, hx, pass, tail;
   std::vector<Cyl> cyl; std::vector<Vol> vols; Vol amb_in, amb_ex;   // vols: catalyst cans or muffler chambers, airbox
   Junction jc[2]; std::vector<Junction> jx, jh;   // collectors; crosspipe (one 4-way junction or two joints); H-pipe tees
   struct EndLink { Pipe* p; int side; Vol* v; double area = -1; };  // pipe end <-> volume; area: -1 = open end, 0 = wall
-  struct Port { Pipe* p; int side; int i0, i1; Vol v; };            // pipe end opening sideways into cells [i0, i1) of the airbox pipe
+  struct Port { Pipe* p; int side; int i0, i1; Vol v; Pipe* into; double area = -1; };   // pipe end opening sideways into cells [i0, i1) of another pipe; area as in EndLink
   std::vector<Port> ports;
+  void sideways(Pipe* p, int side, Pipe& into, double x, double width, double area = -1) {   // opening of the given width centred at x of the other pipe
+    int i0 = std::min(into.n - 1, std::max(0, (int)std::lround((x - width / 2) / into.dx)));
+    int i1 = std::min(into.n, std::max(i0 + 1, (int)std::lround((x + width / 2) / into.dx)));
+    ports.push_back({p, side, i0, i1, Vol(), &into, area});
+  }
   struct VolLink { Vol* a; Vol* b; double area; };
   std::vector<EndLink> ends; std::vector<VolLink> links;
   std::vector<std::pair<Pipe*, Pipe*>> steps;     // sudden change of pipe area: right end of first -> left end of second
-  double a_thr = 0, a_tail = 0, t = 0, theta0 = 0, Tcw = 0, afr = 0, lambda = 0, lhv = 0, cfl = 0;
+  double a_thr = 0, a_icv = 0, a_tail = 0, t = 0, theta0 = 0, Tcw = 0, afr = 0, lambda = 0, lhv = 0, cfl = 0;
   explicit Model(const Par& p) : E(p), P(p) {
     const double mm = 1e-3, pa = P("p_amb"), Ta = P("T_amb");
     static const int order[6] = {1, 5, 3, 6, 2, 4};
     double ro = P("ro"), cd = P("cd_thr") + (P("cd_wot") - P("cd_thr")) * ro / 100;
-    a_thr = P("a_thr_mm2") >= 0 ? P("a_thr_mm2") * 1e-6 : cd * ro / 100 * P("ro_factor") * P("a_ecu_mm2") / 6 * 1e-6;
+    const bool has_rail = P("rail") != 0;
+    if (!has_rail && P("icv_mm2") > 0) throw std::runtime_error("icv_mm2 needs rail=1: the idle valve feeds the rail");
+    // the idle valve takes its share of the DME area first; with a_thr_mm2 given, the throttle area is that value and the valve's is icv_mm2
+    const double a_lls = P("a_thr_mm2") >= 0 ? P("icv_mm2") : std::min(P("icv_mm2"), ro / 100 * P("ro_factor") * P("a_ecu_mm2"));
+    a_thr = P("a_thr_mm2") >= 0 ? P("a_thr_mm2") * 1e-6 : std::max(0.0, cd * ro / 100 * P("ro_factor") * P("a_ecu_mm2") / 6 * 1e-6 - cd * a_lls / 6 * 1e-6);
+    a_icv = cd * a_lls * 1e-6;
     a_tail = P("tail_mm2") * 1e-6; Tcw = P("T_cylwall"); afr = P("afr"); lambda = P("lambda"); lhv = P("lhv"); cfl = P("cfl");
     double d_itb = P("bore_itb") * mm, d_inv = std::sqrt(2.0) * P("in_dia") * P("throat") * mm, d_exv = std::sqrt(2.0) * P("ex_dia") * P("throat") * mm;
     const bool full = P("exhaust") != 0;
@@ -544,16 +561,33 @@ struct Model {
       box[0].build("airbox", {{0, db}, {lb, db}}, {{1e9, Ta}}, P("dx_in"));
       box[0].fill(pa, Ta, 0);
       ends.push_back({&box[0], 0, &amb_in, 0}); ends.push_back({&box[0], 1, &amb_in, 0});
-      ports.push_back({&duct[0], 1, 0, box[0].n, Vol()});   // the filter slot spans the row
+      ports.push_back({&duct[0], 1, 0, box[0].n, Vol(), &box[0]});   // the filter slot spans the row
     }
     for (int i = 0; i < 6; ++i) {   // trumpet mouths
       if (airbox == 2) {
         const double x = ((P("box_len") - 5 * P("cyl_pitch")) / 2 + P("cyl_pitch") * i) * mm, r = P("trumpet_d0") / 2 * mm, dxb = box[0].dx;
         int i0 = std::max(0, (int)std::lround((x - r) / dxb)), i1 = std::min(box[0].n, (int)std::lround((x + r) / dxb));
-        ports.push_back({&trumpet[i], 0, i0, std::max(i1, i0 + 1), Vol()});
+        ports.push_back({&trumpet[i], 0, i0, std::max(i1, i0 + 1), Vol(), &box[0]});
       } else ends.push_back({&trumpet[i], 0, airbox == 1 ? &vols[2] : &amb_in});
     }
-    for (auto& s : ports) s.v.name = "airbox at " + s.p->name;
+    if (has_rail) {   // rail closed at both ends; branch pipes and return hose open into it sideways, branch pipes into the runners sideways
+      const double lr = P("rail_len") * mm, dt = P("tap_d") * mm, dh = P("ret_d") * mm, Tw = P("Tw_in"), dxr = P("dx_in");
+      rail.resize(1); tap.resize(6); ret.resize(1);
+      rail[0].build("rail", {{0, P("rail_d") * mm}, {lr, P("rail_d") * mm}}, {{1e9, Tw}}, dxr);
+      ret[0].build("icv_return", {{0, dh}, {P("ret_len") * mm, dh}}, {{1e9, Tw}}, dxr);
+      rail[0].fill(pa, Tw, 0); ret[0].fill(pa, Tw, 0);
+      ends.push_back({&rail[0], 0, &amb_in, 0}); ends.push_back({&rail[0], 1, &amb_in, 0});
+      for (int i = 0; i < 6; ++i) {
+        tap[i].build("branch" + std::to_string(i + 1), {{0, dt}, {P("tap_len") * mm, dt}}, {{1e9, Tw}}, dxr);
+        tap[i].fill(pa, Tw, 0);
+        sideways(&tap[i], 0, runner[i], P("tap_x") * mm, dt);
+        sideways(&tap[i], 1, rail[0], lr * i / 5, dt);
+      }
+      sideways(&ret[0], 0, rail[0], lr / 2, dh);
+      if (airbox == 2) sideways(&ret[0], 1, box[0], P("box_len") * mm / 2, dh, a_icv);   // idle valve at the airbox end of the hose
+      else ends.push_back({&ret[0], 1, airbox == 1 ? &vols[2] : &amb_in, a_icv});
+    }
+    for (auto& s : ports) s.v.name = s.into->name + " at " + s.p->name;
     const bool merge_c = P("merge") == 1 || P("merge") == 2, merge_x = P("merge") == 1 || P("merge") == 3;
     const int xp = merge_x && P("xpipe") == 1 ? 2 : (int)P("xpipe");
     if (xp == 2) {   // measured crosspipe: both pipes merge into a short common section of twice the area
@@ -613,7 +647,7 @@ struct Model {
   }
   std::vector<Pipe*> pipes() {
     std::vector<Pipe*> r;
-    for (auto* g : {&duct, &box, &trumpet, &runner, &prim, &col, &mid, &xsec, &post, &rear, &res, &out, &hx, &pass, &tail}) for (auto& p : *g) r.push_back(&p);
+    for (auto* g : {&duct, &box, &trumpet, &runner, &rail, &tap, &ret, &prim, &col, &mid, &xsec, &post, &rear, &res, &out, &hx, &pass, &tail}) for (auto& p : *g) r.push_back(&p);
     return r;
   }
   double theta(double tt) const { return theta0 + E.omega * 180 / PI * tt; }
@@ -654,12 +688,12 @@ struct Model {
     for (auto& st : steps) orifice(st.first, st.second, 1.0);   // throat = the smaller pipe: contraction without loss, expansion without pressure recovery
     for (auto& e : ends) endVol(e.p, e.side, *e.v, e.area >= 0 ? e.area : e.side ? e.p->Af[e.p->n] : e.p->Af[0]);
     for (auto& l : links) volOrifice(*l.a, *l.b, l.area);
-    for (auto& s : ports) {   // the cells of the airbox pipe in front of the opening act as its volume
-      const Pipe& B = box[0]; Vol& v = s.v;
+    for (auto& s : ports) {   // the cells of the other pipe in front of the opening act as its volume
+      const Pipe& B = *s.into; Vol& v = s.v;
       double m = 0, mb = 0, U = 0; v.V = 0;
       for (int i = s.i0; i < s.i1; ++i) { const double* q = &B.Q[4 * i]; m += q[0]; mb += q[3]; U += q[2] - 0.5 * q[1] * q[1] / q[0]; v.V += B.Vc[i]; }
       v.ma = m - mb; v.mb = mb; v.U = U; v.update(); v.dma = v.dmb = v.dU = 0;
-      endVol(s.p, s.side, v, s.side ? s.p->Af[s.p->n] : s.p->Af[0]);
+      endVol(s.p, s.side, v, s.area >= 0 ? s.area : s.side ? s.p->Af[s.p->n] : s.p->Af[0]);
     }
     for (Pipe* p : pipes()) {
       const int n = p->n; double F[4], Fp[4] = {p->FL[0], p->FL[1], p->FL[2], p->FL[3]};
@@ -689,7 +723,7 @@ struct Model {
       }
     }
     for (auto& s : ports) {   // hand the port flows to those cells by volume; gas leaving takes its axial momentum along
-      Pipe& B = box[0];
+      Pipe& B = *s.into;
       for (int i = s.i0; i < s.i1; ++i) {
         double w = B.Vc[i] / s.v.V, dm = (s.v.dma + s.v.dmb) * w; double* d = &B.dQ[4 * i];
         d[0] += dm; d[2] += s.v.dU * w; d[3] += s.v.dmb * w;
@@ -698,7 +732,8 @@ struct Model {
     }
   }
   // audit accumulators (per cycle)
-  double a_mouth = 0;   // air through the trumpet mouths (equals a_in once the airbox filling repeats)
+  double a_mouth = 0;   // air through the trumpet mouths (with a_lls it equals a_in once the airbox filling repeats)
+  double a_lls = 0;     // air through the idle valve
   double a_in = 0, a_out = 0, a_fuel = 0, a_heat = 0, a_work = 0, a_Hin = 0, a_Hout = 0, a_q = 0, a_ef = 0;
   double a_prun = 0, a_pcat = 0;   // time integrals of the runner pressure (throttle side) and the pressure upstream of the crosspipe
   double a_Tprim = 0, a_Tsec = 0, T_evo = 0;   // time integrals of gas temperature (primary middle, front pipe middle); cylinder T at exhaust opening
@@ -747,6 +782,7 @@ struct Model {
     a_in -= wdt * (amb_in.dma + amb_in.dmb); a_Hin -= wdt * amb_in.dU;
     a_out += wdt * (amb_ex.dma + amb_ex.dmb); a_Hout += wdt * amb_ex.dU;
     for (int i = 0; i < 6; ++i) { a_prun += wdt * runner[i].p[0] / 6; a_mouth += wdt * trumpet[i].FL[0]; }
+    if (!ret.empty()) a_lls -= wdt * ret[0].FR[0];
     for (auto& p : col) a_pcat += wdt * p.p[p.n - 1] / 2;   // pressure just upstream of the crosspipe
     a_Tprim += wdt * prim[0].T[prim[0].n / 2]; a_Tsec += wdt * col[0].T[col[0].n / 2];
     for (Pipe* p : pipes()) a_heat += wdt * p->heat;
@@ -824,14 +860,14 @@ int main(int argc, char** argv) {
     Model M(P);
     const double cyc_s = 120.0 / P("rpm"), mref = P("m_ref_g") * 1e-3;
     int ncells = 0; for (Pipe* p : M.pipes()) ncells += p->n;
-    if (!quiet) std::printf("light_ve: rpm %.0f  ro %.3f %%  throttle %.2f mm2/cyl  spreads %.0f/%.0f  cells %d\n",
-                            P("rpm"), P("ro"), M.a_thr * 1e6, P("in"), P("ex"), ncells);
+    if (!quiet) std::printf("light_ve: rpm %.0f  ro %.3f %%  throttle %.2f mm2/cyl  idle valve %.2f mm2  spreads %.0f/%.0f  cells %d\n",
+                            P("rpm"), P("ro"), M.a_thr * 1e6, M.a_icv * 1e6, P("in"), P("ex"), ncells);
     auto t0 = std::chrono::steady_clock::now();
     double prev = -1, ce = 0, worst_bal = 0, worst_ebal = 0; int ok = 0, cycle = 0; long steps = 0; bool conv = false;
-    double tr = 0, res = 0, pi = 0, Ti = 0, inl = 0, spread = 0, tailpct = 0, change = 0, prun = 0, pcat = 0, boxfill = 0;
+    double tr = 0, res = 0, pi = 0, Ti = 0, inl = 0, icv = 0, spread = 0, tailpct = 0, change = 0, prun = 0, pcat = 0, boxfill = 0;
     for (cycle = 1; cycle <= (int)P("cycles"); ++cycle) {
       double m0 = M.sysMass(), e0 = M.sysEnergy(), tend = cycle * cyc_s;
-      M.a_mouth = M.a_in = M.a_out = M.a_fuel = M.a_heat = M.a_work = M.a_Hin = M.a_Hout = M.a_q = M.a_ef = M.a_prun = M.a_pcat = M.a_Tprim = M.a_Tsec = 0;
+      M.a_mouth = M.a_lls = M.a_in = M.a_out = M.a_fuel = M.a_heat = M.a_work = M.a_Hin = M.a_Hout = M.a_q = M.a_ef = M.a_prun = M.a_pcat = M.a_Tprim = M.a_Tsec = 0;
       while (M.t < tend - 1e-12) { M.step(tend); ++steps; }
       double m1 = M.sysMass(), thru = std::max(M.a_in, 1e-12);
       double bal = (m1 - m0 - (M.a_in - M.a_out + M.a_fuel)) / thru;
@@ -843,7 +879,8 @@ int main(int argc, char** argv) {
         ce = sa / 6 / mref * 100; tr = st / 6 / mref * 100; res = 1 - sa / st; pi = sp / 6; Ti = sT / 6;
         spread = (hi - lo) / (sa / 6) * 100;
       }
-      inl = M.a_mouth / 6 / mref * 100; boxfill = (M.a_in - M.a_mouth) / 6 / mref * 100; tailpct = M.a_out / (M.a_in + M.a_fuel) * 100;
+      inl = (M.a_mouth + M.a_lls) / 6 / mref * 100; icv = M.a_lls / 6 / mref * 100;
+      boxfill = (M.a_in - M.a_mouth - M.a_lls) / 6 / mref * 100; tailpct = M.a_out / (M.a_in + M.a_fuel) * 100;
       prun = M.a_prun / cyc_s / P("p_amb"); pcat = M.a_pcat / cyc_s - P("p_amb");
       change = prev > 0 ? ce / prev - 1 : 1.0;
       if (!quiet) std::printf("cycle %2d  fresh %6.2f %%  total %6.2f %%  residual %4.1f %%  p_ivc %.3f bar  T_ivc %3.0f K  inlet %6.2f %%  cyl spread %.2f %%  "
@@ -857,9 +894,9 @@ int main(int argc, char** argv) {
     double wall = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
     std::printf("RESULT rpm=%.0f ro=%.4f in=%.1f ex=%.1f a_thr_mm2=%.3f fresh_pct=%.3f total_pct=%.3f residual_pct=%.2f p_ivc_bar=%.4f T_ivc_K=%.1f "
                 "inlet_pct=%.3f runner_p_ratio=%.4f backpressure_bar=%.4f T_evo_K=%.0f T_primary_K=%.0f T_frontpipe_K=%.0f airbox_fill_pct=%.3f tail_over_in_pct=%.4f cyl_spread_pct=%.3f last_change_pct=%.4f cycles=%d converged=%d mass_bal=%.2e energy_bal=%.2e "
-                "cells=%d steps=%ld wall_s=%.2f s_per_cycle=%.3f\n",
+                "cells=%d steps=%ld wall_s=%.2f s_per_cycle=%.3f a_icv_mm2=%.3f icv_pct=%.3f\n",
                 P("rpm"), P("ro"), P("in"), P("ex"), M.a_thr * 1e6, ce, tr, res * 100, pi * 1e-5, Ti, inl, prun, pcat * 1e-5, M.T_evo, M.a_Tprim / cyc_s, M.a_Tsec / cyc_s, boxfill, tailpct, spread, change * 100, cycle, conv ? 1 : 0,
-                worst_bal, worst_ebal, ncells, steps, wall, wall / cycle);
+                worst_bal, worst_ebal, ncells, steps, wall, wall / cycle, M.a_icv * 1e6, icv);
     if (!trace.empty()) {
       M.traceStart((int)P("trace_cyl") - 1);
       for (double tend = M.t + cyc_s; M.t < tend - 1e-12;) M.step(tend);
