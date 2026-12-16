@@ -414,6 +414,7 @@ static Par defaults() {
   // heat exchange with a substrate that follows the mean gas temperature (time constant cat_tau [s]). 0 = empty can (the earlier results).
   v["cat_cpsi"] = 0; v["cat_wall"] = 0.05; v["cat_tau"] = 0.2;
   v["cat_taper"] = 120; v["cat_d"] = 105.6; v["cat_len"] = 180; v["post_cat_len"] = 270; v["sec2_d"] = 49.6; v["h_offset"] = 80;
+  v["h_cross_d"] = -1;   // bore of the H balance tube [mm]; negative: the section 2 bore
   v["h_pipe"] = 1; v["h_cross_len"] = 150; v["h_len"] = 200; v["res_offset"] = 800; v["res_len"] = 300; v["res_d"] = 90; v["rear_tail_len"] = 970;
   v["muf_vol_l"] = 46; v["muf_split"] = 0.6; v["pass1_len"] = 1130; v["pass2_len"] = 1930; v["pass_d"] = 65; v["tail_len"] = 150; v["tail_d"] = 68;
   // wall temperatures [K]
@@ -641,7 +642,8 @@ struct Model {
     }
     if (full) {
       const double d2 = P("sec2_d") * mm, dp = P("pass_d") * mm, dt = P("tail_d") * mm, vm = P("muf_vol_l") * 1e-3;
-      if (hpipe) { hx[0].build("h_cross", {{0, d2}, {P("h_cross_len") * mm, d2}}, {{1e9, P("Tw_rear")}}, P("dx_ex")); hx[0].fill(pa, 650, 1); }
+      const double dhx = P("h_cross_d") > 0 ? P("h_cross_d") * mm : d2;
+      if (hpipe) { hx[0].build("h_cross", {{0, dhx}, {P("h_cross_len") * mm, dhx}}, {{1e9, P("Tw_rear")}}, P("dx_ex")); hx[0].fill(pa, 650, 1); }
       vols[0].name = "muffler_A"; vols[0].set(pa, 650, 1, vm * P("muf_split"));
       vols[1].name = "muffler_B"; vols[1].set(pa, 650, 1, vm * (1 - P("muf_split")));
       for (int k = 0; k < 2; ++k) {
