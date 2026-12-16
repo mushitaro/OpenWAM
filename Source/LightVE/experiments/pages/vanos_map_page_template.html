@@ -1,0 +1,336 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VANOSマップ変更案</title>
+<meta name="claude:search" content="BMW E46 M3（S54、MSS54HP）のVANOSマップの変更案を3Dの面で見るページ。吸気 KF_EVAN1_SOLL、排気 KF_AVAN1_SOLL、充填効率 kf_rf_soll を、純正・変更案・差で切り替えて回して見られる。黒地にトリコロールの計器風の表示で、変更したセルの表が横に付く。エンジンのマップビューア、3Dサーフェス。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=JetBrains+Mono:wght@400;700&display=swap" rel="stylesheet">
+<style>
+/* layout: the page owns the viewport. header 48 / tab bar 44 / view bar 26 / then the 3D surface (61.8 %) beside the changed-cell panel (38.2 %); stacked below 900 px */
+:root{
+  --ground:#000000; --panel:#0A0A0D; --lift:#17171C; --rule:#2A2A33; --faint:#4C4C58; --label:#70707E; --body:#9A9AA8; --text:#C6C6CF; --strong:#F2F2F5;
+  --blue:#26AEE4; --blue-5:#0A9BDB; --red:#F64A50; --violet:#9B84E8; --ice:#B6E4F5;
+  --sans:"Inter","Hiragino Sans","Noto Sans JP","Yu Gothic UI",system-ui,sans-serif; --mono:"JetBrains Mono",ui-monospace,"SFMono-Regular",Menlo,Consolas,monospace;
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:var(--ground);color:var(--text);font-family:var(--sans);font-size:11px;display:flex;flex-direction:column;overflow:hidden}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+button:focus-visible{outline:2px solid var(--blue-5);outline-offset:2px}
+[hidden]{display:none!important}
+.label{font-size:10px;font-weight:700;letter-spacing:.1em;text-transform:uppercase}
+.mono{font-family:var(--mono);font-variant-numeric:tabular-nums}
+::-webkit-scrollbar{width:3px;height:3px}::-webkit-scrollbar-track{background:transparent}::-webkit-scrollbar-thumb{background:#2A2A33;border-radius:1.5px}
+@supports not selector(::-webkit-scrollbar){*{scrollbar-width:thin;scrollbar-color:#2A2A33 transparent}}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+header{position:relative;flex:none;height:48px;display:flex;align-items:center;gap:16px;padding:0 16px;background:rgba(0,0,0,.8)}
+header .band{position:absolute;left:0;right:0;bottom:0;height:2px;pointer-events:none;background:linear-gradient(to right,#0A9BDB 0 33.333%,#9B84E8 33.333% 66.667%,#F11A22 66.667% 100%)}
+h1{margin:0;font-size:14px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:#DFDFE6;white-space:nowrap}
+h1 .mark{letter-spacing:-.025em}
+header .meta{margin-left:auto;font-size:10px;color:var(--label);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+</style>
+<header>
+  <h1>LIGHT VE <span class="mark" aria-hidden="true"><span style="color:#0A9BDB">/</span><span style="color:#9B84E8">/</span><span style="color:#F11A22">/</span></span> VANOS</h1>
+  <span class="meta mono">変更案 2026-12-15 確定 · 1.6〜85%行 · 等圧管あり</span>
+  <div class="band" aria-hidden="true"></div>
+</header>
+
+<style>
+.tabs{flex:none;height:44px;display:flex;align-items:stretch;gap:24px;padding:0 16px;background:rgba(10,10,13,.5);border-bottom:1px solid #17171C;overflow-x:auto;scrollbar-width:none}
+.tabs::-webkit-scrollbar{display:none}
+.tab{display:flex;flex-direction:column;justify-content:center;gap:2px;white-space:nowrap;color:var(--label);border-bottom:2px solid transparent;transition:color .15s}
+.tab:hover{color:var(--text)}
+.tab[aria-selected="true"]{color:var(--blue);border-bottom-color:var(--blue)}
+.tab small{font-family:var(--mono);font-size:10px;font-weight:400;letter-spacing:0;text-transform:none;color:var(--faint)}
+.tab[aria-selected="true"] small{color:var(--label)}
+.views{flex:none;min-height:26px;display:flex;flex-wrap:wrap;align-items:center;gap:4px 16px;padding:4px 16px;background:rgba(0,0,0,.6)}
+.views .group{display:flex;align-items:center;gap:4px}
+.pill{padding:3px 10px;border-radius:3px;color:var(--label);transition:color .15s,background-color .15s}
+.pill:hover{color:var(--text)}
+.pill[aria-pressed="true"]{color:var(--blue);background:rgba(10,155,219,.15)}
+.views .axes{margin-left:auto;font-size:10px;color:var(--faint);white-space:nowrap}
+</style>
+<nav class="tabs" role="tablist" aria-label="マップ">
+  <button class="tab label" role="tab" data-map="intake" aria-selected="true">吸気VANOS<small>KF_EVAN1_SOLL</small></button>
+  <button class="tab label" role="tab" data-map="exhaust" aria-selected="false">排気VANOS<small>KF_AVAN1_SOLL</small></button>
+  <button class="tab label" role="tab" data-map="fill" aria-selected="false">充填効率<small>kf_rf_soll</small></button>
+</nav>
+<div class="views">
+  <div class="group" id="viewPills" role="group" aria-label="表示"></div>
+  <div class="group" id="setPills" role="group" aria-label="モデルの設定" hidden>
+    <button class="pill label" data-set="D" aria-pressed="true">設定D</button>
+    <button class="pill label" data-set="C" aria-pressed="false">設定C</button>
+  </div>
+  <span class="axes mono" id="axes"></span>
+</div>
+
+<style>
+main{flex:1;min-height:0;display:flex;flex-direction:column}
+.graph{position:relative;flex:1 1 61.8%;min-height:200px;min-width:0;touch-action:none}
+#plot{position:absolute;inset:0}
+.reset{position:absolute;top:4px;right:4px;z-index:10;padding:8px;color:var(--faint);transition:color .15s}
+.reset:hover{color:var(--text)}
+.wait{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-family:var(--mono);font-size:12px;color:var(--label);opacity:.6}
+aside{flex:0 0 38.2%;min-height:0;min-width:0;overflow-y:auto;background:var(--panel);padding:16px 16px 20px;display:flex;flex-direction:column;gap:24px}
+@media (min-width:900px){main{flex-direction:row}aside{flex-basis:38.2%}}
+section h2{margin:0 0 8px;color:var(--text)}
+section .note{margin:-4px 0 8px;font-size:11px;color:var(--label)}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;font-family:var(--mono);font-variant-numeric:tabular-nums}
+th{font-family:var(--mono);font-size:10px;font-weight:400;color:var(--label);padding:4px 6px;text-align:right;white-space:nowrap}
+th.row{text-align:left;padding-left:0;position:sticky;left:0;background:var(--panel)}
+td{padding:1px}
+td .cell{min-width:50px;padding:4px 6px;border-radius:2px;text-align:right;line-height:1.3;white-space:nowrap}
+td .v{font-size:11px;font-weight:700;color:var(--strong)}
+td .s{font-size:10px;color:var(--label)}
+td .cell.same .v{font-weight:400;color:var(--label)}
+ul.notes{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:6px;font-size:11px;line-height:1.6;color:var(--body);max-width:70ch}
+ul.notes li{padding-left:12px;border-left:1px solid var(--rule)}
+</style>
+<main>
+  <div class="graph" id="graph">
+    <div id="plot"></div>
+    <div class="wait" id="wait">RENDERING…</div>
+    <button class="reset" id="reset" title="視点を戻す" aria-label="視点を戻す">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>
+    </button>
+  </div>
+  <aside>
+    <section>
+      <h2 class="label">変更したセル</h2>
+      <p class="note" id="cellNote"></p>
+      <div class="scroll" id="cells"></div>
+    </section>
+    <section>
+      <h2 class="label">読み方</h2>
+      <ul class="notes" id="notes"></ul>
+    </section>
+  </aside>
+</main>
+
+<script id="data" type="application/json">__DATA__</script>
+<script src="https://cdn.jsdelivr.net/npm/plotly.js-gl3d-dist-min@3.3.1/plotly-gl3d.min.js"></script>
+<script>
+(function () {
+  'use strict';
+  var DATA = JSON.parse(document.getElementById('data').textContent);
+  // The two colour scales and the camera are the ones TUNER's MapVisualizer uses, so a surface reads the same in both.
+  var SCALE_MAGNITUDE = [[0, '#06354E'], [0.32, '#0883BD'], [0.55, '#9B84E8'], [0.75, '#F87A7F'], [1, '#FBD9DA']];
+  var SCALE_DEVIATION = [[0, '#6CCBEF'], [0.25, '#0A9BDB'], [0.5, '#2A2A33'], [0.75, '#F11A22'], [1, '#F87A7F']];
+  var HOME = { x: 2.08, y: -2.08, z: 0.78 };
+  var RESAMPLE = 128;   // an even grid, so Plotly draws the mesh it is given instead of upsampling uneven axes
+
+  var V = DATA.vanos, F = DATA.fill;
+  var MAPS = {
+    intake: { x: V.intake.x_axis, y: V.y_axis, yLabel: 'aq_rel %', zLabel: '吸気スプレッド角 °', unit: '°', range: [70, 130],
+      views: [['stock', '純正'], ['new', '変更案'], ['diff', '差']] },
+    exhaust: { x: V.exhaust.x_axis, y: V.y_axis, yLabel: 'aq_rel %', zLabel: '排気スプレッド角 °', unit: '°', range: [83, 128],
+      views: [['stock', '純正'], ['new', '変更案'], ['diff', '差']] },
+    fill: { x: F.x_axis, y: F.y_axis, yLabel: 'RO %', zLabel: 'RF %', unit: '%', range: null,
+      views: [['stock', 'いまの表'], ['new', '見込み'], ['diff', '変化']] }
+  };
+  var state = { map: 'intake', view: 'new', set: 'D' };
+
+  function grid(map, view) {
+    var a, b;
+    if (map === 'fill') { a = F.table; b = F.estimate[state.set]; }
+    else { a = V[map].stock; b = V[map].new; }
+    if (view === 'stock') return a;
+    if (view === 'new') return b;
+    return a.map(function (row, r) {
+      return row.map(function (v, c) { return map === 'fill' ? (b[r][c] / v - 1) * 100 : b[r][c] - v; });
+    });
+  }
+
+  function project(axis, n) {
+    var lo = axis[0], hi = axis[axis.length - 1], out = [], i = 0;
+    for (var k = 0; k < n; k++) {
+      var v = lo + (hi - lo) * k / (n - 1);
+      while (i < axis.length - 2 && axis[i + 1] < v) i++;
+      var span = axis[i + 1] - axis[i];
+      out.push({ i: i, f: Math.min(1, Math.max(0, span === 0 ? 0 : (v - axis[i]) / span)), v: v });
+    }
+    return out;
+  }
+  function surface(xAxis, yAxis, data) {
+    var px = project(xAxis, RESAMPLE), py = project(yAxis, RESAMPLE);
+    var z = py.map(function (p) {
+      var row = data[p.i], next = data[p.i + 1] || row;
+      return px.map(function (q) {
+        var z00 = row[q.i], z01 = row[q.i + 1], z10 = next[q.i], z11 = next[q.i + 1];
+        return (z00 * (1 - q.f) + z01 * q.f) * (1 - p.f) + (z10 * (1 - q.f) + z11 * q.f) * p.f;
+      });
+    });
+    return { x: px.map(function (p) { return p.v; }), y: py.map(function (p) { return p.v; }), z: z };
+  }
+
+  var gd = document.getElementById('plot'), drawn = false;
+  function draw() {
+    var m = MAPS[state.map], diff = state.view === 'diff';
+    var s = surface(m.x, m.y, grid(state.map, state.view));
+    var unit = diff && state.map === 'fill' ? '%' : m.unit;
+    var zLabel = diff ? (state.map === 'fill' ? '変化 %' : '差 °') : m.zLabel;
+    var range = m.range;
+    if (state.map === 'fill' && !diff) {      // one scale for the table and both estimates, so switching shows the change and not a rescale
+      var top = 0;
+      [F.table, F.estimate.D, F.estimate.C].forEach(function (g) { g.forEach(function (r) { r.forEach(function (v) { if (v > top) top = v; }); }); });
+      range = [0, Math.ceil(top / 10) * 10];
+    }
+    var trace = {
+      type: 'surface', x: s.x, y: s.y, z: s.z, showscale: false,
+      colorscale: diff ? SCALE_DEVIATION : SCALE_MAGNITUDE,
+      hovertemplate: 'RPM %{x:.0f}<br>' + m.yLabel.replace(' %', '') + ' %{y:.1f} %<br>' + (diff ? '%{z:+.1f}' : '%{z:.1f}') + ' ' + unit + '<extra></extra>'
+    };
+    if (diff) trace.cmid = 0; else { trace.cmin = range[0]; trace.cmax = range[1]; }
+    var wide = window.matchMedia('(min-width: 900px)').matches;
+    var axis = function (title, extra) {
+      var a = { title: { text: title }, color: '#C6C6CF', gridcolor: '#2A2A33' };
+      for (var k in extra) a[k] = extra[k];
+      return a;
+    };
+    var layout = {
+      autosize: true, paper_bgcolor: 'rgba(0,0,0,0)', plot_bgcolor: 'rgba(0,0,0,0)', margin: { l: 0, r: 0, b: 0, t: 0 },
+      font: { family: '"JetBrains Mono", ui-monospace, monospace', size: 10, color: '#C6C6CF' },
+      hoverlabel: { bgcolor: 'rgba(23,23,28,0.95)', bordercolor: '#2A2A33', font: { color: '#F2F2F5', family: '"JetBrains Mono", ui-monospace, monospace', size: 11 } },
+      scene: {
+        xaxis: axis('RPM'), yaxis: axis(m.yLabel), zaxis: axis(wide ? zLabel : '', diff ? {} : { range: range }),
+        aspectmode: 'manual', aspectratio: { x: 1.15, y: 1.15, z: 1.05 }, uirevision: 'map3d', camera: { eye: HOME }
+      }
+    };
+    Plotly.react(gd, [trace], layout, { responsive: true, displayModeBar: false }).then(function () {
+      drawn = true; document.getElementById('wait').hidden = true;
+    });
+    document.getElementById('axes').textContent = 'X RPM · Y ' + m.yLabel + ' · Z ' + zLabel;
+  }
+
+  // ---- the panel: the changed cells of the map on screen
+  function tint(d, scale) {
+    if (!d) return '';
+    var a = Math.min(0.7, Math.max(0.1, Math.abs(d) / scale * 0.6));
+    return 'background:rgba(' + (d > 0 ? '241,26,34,' : '10,155,219,') + a.toFixed(2) + ')';
+  }
+  function num(v) { return Math.abs(v - Math.round(v)) < 0.05 ? String(Math.round(v)) : String(parseFloat(v.toFixed(2))); }
+  function cellsTable() {
+    var html = '', note = '';
+    if (state.map === 'fill') {
+      var ros = [], rpms = [];
+      F.cells.forEach(function (c) { if (rpms.indexOf(c.rpm) < 0) rpms.push(c.rpm); if (ros.indexOf(c.ro) < 0) ros.push(c.ro); });
+      ros.sort(function (a, b) { return a - b; });
+      rpms.sort(function (a, b) { return a - b; });
+      html = '<table><tr><th class="row">RO ＼ RPM</th>' + rpms.map(function (r) { return '<th>' + r + '</th>'; }).join('') + '</tr>';
+      ros.forEach(function (ro) {
+        html += '<tr><th class="row">' + num(ro) + ' %</th>';
+        rpms.forEach(function (rpm) {
+          var c = F.cells.filter(function (k) { return k.rpm === rpm && Math.abs(k.ro - ro) < 0.02; })[0];
+          if (!c) { html += '<td><div class="cell same"><div class="v">変わらない</div><div class="s">&nbsp;</div></div></td>'; return; }
+          var e = c[state.set], d = e.inlet_gain_pct;
+          html += '<td><div class="cell" style="' + tint(d, 45) + '"><div class="v">' + e.estimate.toFixed(1) + (e.converged ? '' : '*') + '</div><div class="s">' + c.table.toFixed(1) + ' ' + (d >= 0 ? '+' : '−') + Math.abs(d).toFixed(0) + '%</div></div></td>';
+        });
+        html += '</tr>';
+      });
+      html += '</table>';
+      note = '上が見込み、下がいまの表と変化。* は未収束。モデルの設定' + state.set + '。';
+    } else {
+      var M = V[state.map], rpms2 = [];
+      Object.keys(M.changed).forEach(function (y) { Object.keys(M.changed[y]).forEach(function (r) { if (rpms2.indexOf(+r) < 0) rpms2.push(+r); }); });
+      rpms2.sort(function (a, b) { return a - b; });
+      var loads = Object.keys(M.changed).map(Number).sort(function (a, b) { return a - b; }).map(function (y) {
+        var r = 0; V.y_axis.forEach(function (v, k) { if (Math.abs(v - y) < Math.abs(V.y_axis[r] - y)) r = k; });
+        return { y: y, r: r };
+      });
+      html = '<table><tr><th class="row">行 ＼ RPM</th>' + rpms2.map(function (r) { return '<th>' + r + '</th>'; }).join('') + '</tr>';
+      loads.forEach(function (l) {
+        html += '<tr><th class="row">' + l.y + ' %</th>';
+        rpms2.forEach(function (rpm) {
+          var c = M.x_axis.indexOf(rpm), a = M.stock[l.r][c], b = M.new[l.r][c];
+          html += '<td><div class="cell' + (a === b ? ' same' : '') + '" style="' + tint(b - a, 45) + '"><div class="v">' + num(b) + '</div><div class="s">' + (a === b ? '純正のまま' : num(a)) + '</div></div></td>';
+        });
+        html += '</tr>';
+      });
+      html += '</table>';
+      note = '上が変更案、下が純正の表示角。ほかのセルと行は純正のまま。';
+    }
+    document.getElementById('cells').innerHTML = html;
+    document.getElementById('cellNote').textContent = note;
+    var notes = state.map === 'fill'
+      ? ['見込み ＝ いまの表 ×（モデルの流入空気：変更後 ÷ 純正）。角度が変わらないセルは、いまの表のままです。',
+         '設定DとCは、排気の圧力波が戻る時刻の合わせ方が違う、モデルの2通りです。どちらが実物に近いかは決まっていません。どちらも等圧管とICVを入れています。',
+         '全開の2100〜2900rpmは、この見込みで +23〜+47% です。この見込みは、いまの表にモデルの増え方を掛けた値です。モデルの値をそのまま入れると +15〜+27% になります。',
+         'RO 45以上の1400rpmと、RO 10〜30 の1600rpmの一部は、純正を下回ります（1400rpmの RO 65以上は未収束）。2100rpm未満は表が純正のままの領域です。実車では確かめていません。']
+      : ['2900rpm以下（排気は3000rpm以下）は、オーバーラップを小さくして、2100〜3100rpmの谷を浅くする値です。',
+         '3100rpmから上は、どの回転数でも純正以下にならない範囲の値です。変えていないセルは「純正のまま」と出ます。',
+         '1.6〜85%行は確定した値です（2026-12-15）。1.2%行より下は純正のままです。',
+         '等圧管とICVを入れたモデルの計算による値で、実車では確かめていません。DMEには書いていません。'];
+    document.getElementById('notes').innerHTML = notes.map(function (t) { return '<li>' + t + '</li>'; }).join('');
+  }
+
+  function controls() {
+    var m = MAPS[state.map];
+    document.querySelectorAll('.tab').forEach(function (t) { t.setAttribute('aria-selected', String(t.dataset.map === state.map)); });
+    document.getElementById('viewPills').innerHTML = m.views.map(function (v) {
+      return '<button class="pill label" data-view="' + v[0] + '" aria-pressed="' + (v[0] === state.view) + '">' + v[1] + '</button>';
+    }).join('');
+    document.getElementById('setPills').hidden = state.map !== 'fill';
+    document.querySelectorAll('[data-set]').forEach(function (p) { p.setAttribute('aria-pressed', String(p.dataset.set === state.set)); });
+  }
+  function render() { controls(); cellsTable(); draw(); }
+
+  document.querySelector('.tabs').addEventListener('click', function (e) {
+    var t = e.target.closest('.tab'); if (!t) return;
+    state.map = t.dataset.map; try { history.replaceState(null, '', '#' + state.map); } catch (err) { location.hash = state.map; }
+    render();
+  });
+  document.querySelector('.views').addEventListener('click', function (e) {
+    var p = e.target.closest('.pill'); if (!p) return;
+    if (p.dataset.view) state.view = p.dataset.view;
+    if (p.dataset.set) state.set = p.dataset.set;
+    render();
+  });
+  document.getElementById('reset').addEventListener('click', function () { if (drawn) Plotly.relayout(gd, { 'scene.camera': { eye: HOME } }); });
+  function fromHash() { var h = location.hash.replace('#', ''); if (MAPS[h]) state.map = h; }
+  window.addEventListener('hashchange', function () { fromHash(); render(); });
+
+  // Two-finger zoom: the 3D scene has none of its own. The gesture scales the live camera's distance and keeps its direction.
+  (function () {
+    var host = document.getElementById('graph'), base = null, frame = 0, pending = null;
+    var LEN = Math.hypot(HOME.x, HOME.y, HOME.z), MIN = LEN * 0.45, MAX = LEN * 2.6;
+    function live() {
+      var sc = gd._fullLayout && gd._fullLayout.scene, cams = [sc && sc._scene && sc._scene.getCamera && sc._scene.getCamera(), sc && sc.camera];
+      for (var i = 0; i < cams.length; i++) {
+        var e = cams[i] && cams[i].eye;
+        if (e && isFinite(e.x) && isFinite(e.y) && isFinite(e.z)) return { eye: { x: e.x, y: e.y, z: e.z }, center: cams[i].center, up: cams[i].up };
+      }
+      return { eye: { x: HOME.x, y: HOME.y, z: HOME.z } };
+    }
+    function spread(t) { return Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY); }
+    host.addEventListener('touchstart', function (e) {
+      if (e.touches.length !== 2 || !drawn) { base = null; return; }
+      var d = spread(e.touches); if (d > 0) base = { dist: d, cam: live() };
+    }, { passive: true });
+    host.addEventListener('touchmove', function (e) {
+      if (!base || e.touches.length !== 2) return;
+      e.preventDefault();
+      var d = spread(e.touches); if (d <= 0) return;
+      var eye = base.cam.eye, len = Math.hypot(eye.x, eye.y, eye.z) || LEN, k = Math.min(MAX, Math.max(MIN, len * base.dist / d)) / len;
+      pending = { eye: { x: eye.x * k, y: eye.y * k, z: eye.z * k }, center: base.cam.center, up: base.cam.up };
+      if (!frame) frame = requestAnimationFrame(function () { frame = 0; if (pending) Plotly.relayout(gd, { 'scene.camera': pending }); pending = null; });
+    }, { passive: false });
+    ['touchend', 'touchcancel'].forEach(function (n) { host.addEventListener(n, function (e) { if (e.touches.length < 2) base = null; }, { passive: true }); });
+  })();
+
+  fromHash(); controls(); cellsTable();
+  if (window.Plotly) requestAnimationFrame(function () { requestAnimationFrame(draw); });
+  else document.getElementById('wait').textContent = 'グラフの部品を読み込めませんでした';
+})();
+</script>
+</body>
+</html>

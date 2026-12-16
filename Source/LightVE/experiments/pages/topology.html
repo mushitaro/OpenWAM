@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>排気のトポロジーと寸法</title>
+<meta name="claude:search" content="E46 M3（S54）の排気系を、1Dシミュレーションがどう組んでいるかを示す図と寸法表。この車の排気と純正の排気の図、OpenWAMのプリセットといまの計算の寸法の対応、決まっていない寸法とその影響を並べ、寸法を直して文章で書き出せる。黒地の計器風の画面。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+/* one world: black instrument panel. layout: one column, diagrams scroll sideways on their own */
+:root{--bg:#000;--panel:#0A0A0D;--raise:#17171C;--rule:#2A2A33;--dim:#70707E;--text:#C6C6CF;--strong:#F2F2F5;--blue:#26AEE4;--violet:#9B84E8;--red:#F64A50;
+  --ui:Inter,"Hiragino Sans","Yu Gothic UI",system-ui,sans-serif;--mono:ui-monospace,"SF Mono","Cascadia Mono",Consolas,"Hiragino Sans",monospace;color-scheme:dark}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--text);font:13px/1.7 var(--ui)}
+main{max-width:1220px;margin:0 auto;padding:0 20px 56px;display:flex;flex-direction:column;gap:36px}
+h2{font-size:10px;font-weight:700;letter-spacing:.16em;text-transform:uppercase;color:var(--text);margin:0 0 4px}
+p{margin:0;max-width:74ch}
+.note{color:var(--dim);font-size:12px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+header{position:relative;height:48px;display:flex;align-items:center;gap:20px;padding:0 20px;background:var(--panel)}
+header::after{content:"";position:absolute;inset:auto 0 0 0;height:2px;background:linear-gradient(to right,#0A9BDB 0 33.333%,#9B84E8 33.333% 66.667%,#F11A22 66.667% 100%)}
+h1{font-size:14px;font-weight:700;letter-spacing:.16em;margin:0;color:#DFDFE6}
+h1 span{letter-spacing:-.02em}
+header small{font:10px var(--mono);color:var(--dim)}
+.lead{padding-top:22px}
+</style>
+<header>
+  <h1>排気のトポロジー <span aria-hidden="true"><b style="color:#0A9BDB">/</b><b style="color:#9B84E8">/</b><b style="color:#F11A22">/</b></span> 寸法</h1>
+  <small>2026-12-16 夜 · light_ve.cpp 4321ae61 · v14_owner.json</small>
+</header>
+<main>
+<section class="lead">
+  <p>いまの計算が排気をどう組んでいるかを、そのまま描きました。上がこの車、下が純正です。赤い破線は、実測ではない寸法（写真の比、見立て）です。寸法は、いちばん下で直せます。</p>
+  <p class="note" style="margin-top:10px">2026-12-16に直した所：セクション2の中ほどの箱（レゾネーター）は実物にある。セクション2の内径は60mm。触媒は400cpsi。Hは触媒の出口から270mm。純正は、集合部から触媒までバンク1が1190mm、バンク2が880mm。マフラーの大きさは実測の記録どおり（46L）。OpenWAMのプリセット（v14_owner.json）は、まだ直していません。</p>
+</section>
+
+<style>
+figure{margin:10px 0 0;overflow-x:auto;background:var(--panel);border-radius:4px;padding:6px 0}
+figure svg{display:block;width:1180px;max-width:none;height:auto}
+figcaption{padding:2px 16px 8px;color:var(--dim);font-size:12px}
+svg .l{font:600 11.5px var(--mono);fill:#F2F2F5}
+svg .l.w{fill:#F64A50}
+svg .s{font:10px var(--ui);fill:#70707E}
+svg .n{font:10.5px var(--mono);fill:#C6C6CF}
+svg .b{font:600 10.5px var(--ui);fill:#C6C6CF}
+svg .k{font:700 11.5px var(--ui);fill:#26AEE4}
+.legend{display:flex;flex-wrap:wrap;gap:6px 22px;margin-top:8px;font-size:12px;color:var(--dim)}
+.legend i{display:inline-block;width:22px;height:0;border-top:2px solid;vertical-align:middle;margin-right:7px}
+</style>
+<section>
+  <h2>この車（いまの計算）</h2>
+  <p>長さは管の長さ（mm）で、横の縮尺はそろえてあります。箱は2本の管をまたぐ1つの箱ですが、計算では、2本の管がそれぞれ内径80mmの部屋を通る形にしています（中でつないでも、結果の差は1.0以下）。</p>
+  <figure><svg viewBox="0 0 1180 372" role="img" aria-label="この車の排気のトポロジー。集合部からクロスパイプまで750mm、触媒400cpsi、触媒の出口から270mmでH、Hから790mmで箱、箱から1010mmでマフラー。"><line x1="104.3" y1="106.0" x2="174.8" y2="113.8" stroke="#9A9AA8" stroke-width="2.2"/><line x1="104.3" y1="118.0" x2="174.8" y2="118.0" stroke="#9A9AA8" stroke-width="2.2"/><line x1="104.3" y1="130.0" x2="174.8" y2="122.2" stroke="#9A9AA8" stroke-width="2.2"/><rect x="174.8" y="112.8" width="21.1" height="10.4" rx="1.5" fill="none" stroke="#9A9AA8" stroke-width="1.4"/><text x="98.3" y="122.0" text-anchor="end" class="b">バンク1</text><rect x="196.0" y="113.8" width="176.2" height="8.4" rx="1.5" fill="none" stroke="#9A9AA8" stroke-width="1.4"/><text x="284.1" y="92.0" text-anchor="middle" class="l">750</text><text x="284.1" y="103.0" text-anchor="middle" class="s">内径52.6</text><rect x="372.2" y="113.8" width="103.4" height="8.4" rx="1.5" fill="none" stroke="#9A9AA8" stroke-width="1.4"/><text x="423.9" y="92.0" text-anchor="middle" class="l">440</text><text x="423.9" y="103.0" text-anchor="middle" class="s">内径52.6</text><polygon points="475.6,113.8 503.8,109.6 503.8,126.4 475.6,122.2" fill="none" stroke="#9A9AA8" stroke-width="1.4"/><rect x="503.8" y="109.6" width="42.3" height="16.9" rx="1.5" fill="#17171C" stroke="#9A9AA8" stroke-width="1.4"/><line x1="509.8" y1="111.6" x2="509.8" y2="124.4" stroke="#70707E" stroke-width="0.6"/><line x1="515.8" y1="111.6" x2="515.8" y2="124.4" stroke="#70707E" stroke-width="0.6"/><line x1="521.8" y1="111.6" x2="521.8" y2="124.4" stroke="#70707E" stroke-width="0.6"/><line x1="527.8" y1="111.6" x2="527.8" y2="124.4" stroke="#70707E" stroke-width="0.6"/><line x1="533.8" y1="111.6" x2="533.8" y2="124.4" stroke="#70707E" stroke-width="0.6"/><line x1="539.8" y1="111.6" x2="539.8" y2="124.4" stroke="#70707E" stroke-width="0.6"/><text x="511.0" y="65.0" text-anchor="middle" class="l">触媒 180</text><text x="511.0" y="76.0" text-anchor="middle" class="s">内径105.6・400cpsi</text><rect x="546.1" y="113.5" width="63.4" height="9.0" rx="1.5" fill="none" stroke="#9A9AA8" stroke-width="1.4"/><text x="577.9" y="92.0" text-anchor="middle" class="l">270</text><text x="577.9" y="103.0" text-anchor="middle" class="s">内径52.6 → 60</text><rect x="609.6" y="113.2" width="185.6" height="9.6" rx="1.5" fill="none" stroke="#F64A50" stroke-width="1.4" stroke-dasharray="5 3"/><text x="702.4" y="92.0" text-anchor="middle" class="l w">790</text><text x="702.4" y="103.0" text-anchor="middle" class="s">内径60・写真の比</text><rect x="858.7" y="113.2" width="237.3" height="9.6" rx="1.5" fill="none" stroke="#F64A50" stroke-width="1.4" stroke-dasharray="5 3"/><text x="977.4" y="92.0" text-anchor="middle" class="l w">1010</text><text x="977.4" y="103.0" text-anchor="middle" class="s">内径60・写真の比</text><line x1="104.3" y1="214.0" x2="174.8" y2="221.8" stroke="#9A9AA8" stroke-width="2.2"/><line x1="104.3" y1="226.0" x2="174.8" y2="226.0" stroke="#9A9AA8" stroke-width="2.2"/><line x1="104.3" y1="238.0" x2="174.8" y2="230.2" stroke="#9A9AA8" stroke-width="2.2"/><rect x="174.8" y="220.8" width="21.1" height="10.4" rx="1.5" fill="none" stroke="#9A9AA8" stroke-width="1.4"/><text x="98.3" y="230.0" text-anchor="end" class="b">バンク2</text><rect x="196.0" y="221.8" width="176.2" height="8.4" rx="1.5" fill="none" stroke="#9A9AA8" stroke-width="1.4"/><text x="284.1" y="250.0" text-anchor="middle" class="l">750</text><text x="284.1" y="261.0" text-anchor="middle" class="s">内径52.6</text><rect x="372.2" y="221.8" width="103.4" height="8.4" rx="1.5" fill="none" stroke="#9A9AA8" stroke-width="1.4"/><text x="423.9" y="250.0" text-anchor="middle" class="l">440</text><text x="423.9" y="261.0" text-anchor="middle" class="s">内径52.6</text><polygon points="475.6,221.8 503.8,217.6 503.8,234.4 475.6,230.2" fill="none" stroke="#9A9AA8" stroke-width="1.4"/><rect x="503.8" y="217.6" width="42.3" height="16.9" rx="1.5" fill="#17171C" stroke="#9A9AA8" stroke-width="1.4"/><line x1="509.8" y1="219.6" x2="509.8" y2="232.4" stroke="#70707E" stroke-width="0.6"/><line x1="515.8" y1="219.6" x2="515.8" y2="232.4" stroke="#70707E" stroke-width="0.6"/><line x1="521.8" y1="219.6" x2="521.8" y2="232.4" stroke="#70707E" stroke-width="0.6"/><line x1="527.8" y1="219.6" x2="527.8" y2="232.4" stroke="#70707E" stroke-width="0.6"/><line x1="533.8" y1="219.6" x2="533.8" y2="232.4" stroke="#70707E" stroke-width="0.6"/><line x1="539.8" y1="219.6" x2="539.8" y2="232.4" stroke="#70707E" stroke-width="0.6"/><text x="511.0" y="277.0" text-anchor="middle" class="l">触媒 180</text><text x="511.0" y="288.0" text-anchor="middle" class="s">内径105.6・400cpsi</text><rect x="546.1" y="221.5" width="63.4" height="9.0" rx="1.5" fill="none" stroke="#9A9AA8" stroke-width="1.4"/><text x="577.9" y="250.0" text-anchor="middle" class="l">270</text><text x="577.9" y="261.0" text-anchor="middle" class="s">内径52.6 → 60</text><rect x="609.6" y="221.2" width="185.6" height="9.6" rx="1.5" fill="none" stroke="#F64A50" stroke-width="1.4" stroke-dasharray="5 3"/><text x="702.4" y="250.0" text-anchor="middle" class="l w">790</text><text x="702.4" y="261.0" text-anchor="middle" class="s">内径60・写真の比</text><rect x="858.7" y="221.2" width="237.3" height="9.6" rx="1.5" fill="none" stroke="#F64A50" stroke-width="1.4" stroke-dasharray="5 3"/><text x="977.4" y="250.0" text-anchor="middle" class="l w">1010</text><text x="977.4" y="261.0" text-anchor="middle" class="s">内径60・写真の比</text><line x1="372.2" y1="123" x2="372.2" y2="221" stroke="#26AEE4" stroke-width="2.4"/><circle cx="372.2" cy="172.0" r="5.5" fill="#26AEE4"/><text x="382.2" y="169.0" class="k">クロスパイプ</text><text x="382.2" y="181.0" class="s">4本の端を1点でつなぐ</text><line x1="609.6" y1="122" x2="609.6" y2="222" stroke="#26AEE4" stroke-width="2.4"/><text x="617.6" y="169.0" class="k">H</text><text x="617.6" y="181.0" class="s">つなぎ管150・内径60（仮定）</text><rect x="795.2" y="105" width="63.4" height="134" rx="3" fill="#17171C" stroke="#F64A50" stroke-width="1.4" stroke-dasharray="5 3"/><text x="827.0" y="163.0" text-anchor="middle" class="l w">箱 270</text><text x="827.0" y="176.0" text-anchor="middle" class="s">厚み約70</text><text x="827.0" y="188.0" text-anchor="middle" class="s">幅約146</text><rect x="1096.0" y="96" width="46" height="152" rx="3" fill="#17171C" stroke="#9A9AA8" stroke-width="1.4"/><text x="1119.0" y="170.0" text-anchor="middle" class="s">マフラー</text><text x="1119.0" y="183.0" text-anchor="middle" class="s">46L</text><line x1="196.0" y1="302" x2="1096.0" y2="302" stroke="#70707E" stroke-width="1"/><line x1="196.0" y1="298" x2="196.0" y2="306" stroke="#70707E" stroke-width="1"/><text x="196.0" y="319" text-anchor="middle" class="n">0</text><text x="196.0" y="331" text-anchor="middle" class="s">集合部の出口</text><line x1="372.2" y1="298" x2="372.2" y2="306" stroke="#70707E" stroke-width="1"/><text x="372.2" y="319" text-anchor="middle" class="n">750</text><text x="372.2" y="331" text-anchor="middle" class="s">クロスパイプ</text><line x1="475.6" y1="298" x2="475.6" y2="306" stroke="#70707E" stroke-width="1"/><text x="475.6" y="319" text-anchor="middle" class="n">1190</text><text x="475.6" y="331" text-anchor="middle" class="s">触媒の入口</text><line x1="546.1" y1="298" x2="546.1" y2="306" stroke="#70707E" stroke-width="1"/><text x="546.1" y="319" text-anchor="middle" class="n">1490</text><text x="546.1" y="331" text-anchor="middle" class="s">触媒の出口</text><line x1="609.6" y1="298" x2="609.6" y2="306" stroke="#70707E" stroke-width="1"/><text x="609.6" y="319" text-anchor="middle" class="n">1760</text><text x="609.6" y="331" text-anchor="middle" class="s">H</text><line x1="795.2" y1="298" x2="795.2" y2="306" stroke="#70707E" stroke-width="1"/><text x="795.2" y="319" text-anchor="middle" class="n">2550</text><text x="795.2" y="331" text-anchor="middle" class="s">箱</text><line x1="858.7" y1="298" x2="858.7" y2="306" stroke="#70707E" stroke-width="1"/><text x="858.7" y="319" text-anchor="middle" class="n">2820</text><line x1="1096.0" y1="298" x2="1096.0" y2="306" stroke="#70707E" stroke-width="1"/><text x="1096.0" y="319" text-anchor="middle" class="n">3830</text><text x="1096.0" y="331" text-anchor="middle" class="s">マフラー</text><text x="184" y="306" text-anchor="end" class="s">集合部の出口からの距離 mm</text></svg>
+    <figcaption>集合部の出口から、クロスパイプが750mm、触媒の出口が1490mm、Hが1760mm、箱が2550〜2820mm、マフラーが3830mm。</figcaption>
+  </figure>
+  <div class="legend">
+    <span><i style="border-color:#26AEE4"></i>左右のバンクをつなぐ所（クロスパイプ、H）</span>
+    <span><i style="border-color:#F64A50;border-top-style:dashed"></i>実測ではない寸法（写真の比、見立て）</span>
+    <span><i style="border-color:#9A9AA8"></i>実測、または運営者の値</span>
+  </div>
+</section>
+
+<style>
+.tw{overflow-x:auto;margin-top:10px}
+table{border-collapse:collapse;width:100%;min-width:980px;font-size:12px}
+thead th{font-size:10px;font-weight:700;letter-spacing:.14em;color:var(--dim);text-align:left;padding:8px 10px;border-bottom:1px solid var(--rule);white-space:nowrap}
+tbody th{font-weight:600;color:var(--strong);text-align:left;white-space:nowrap}
+tbody th,tbody td{padding:7px 10px;border-bottom:1px solid var(--raise);vertical-align:top}
+td.m{font-family:var(--mono);font-size:11px;color:var(--text)}
+td.w{color:var(--red)}
+</style>
+<section>
+  <h2>寸法の対応（上流から順）</h2>
+  <p>OpenWAMの列は <code>frontend/presets/v14_owner.json</code> と <code>wam_generator.py</code> から読んだ値で、直していません。「いまの計算」の列は、軽い計算核（<code>light_ve.cpp</code>）に渡している引数です。赤い字は、実測ではない所と、プリセットと食い違っている所です。</p>
+  <div class="tw"><table>
+    <thead><tr><th>区間</th><th>OpenWAMの管</th><th>OpenWAMの寸法（mm）</th><th>いまの計算の引数</th><th>出どころ</th></tr></thead>
+    <tbody><tr><th>排気ポート</th><td class="m">exhaust_port</td><td class="m">90 × 内径48</td><td class="m">port_ex_len=90（設定Dは120）</td><td class="w">推測</td></tr><tr><th>一次管（3本ずつ）</th><td class="m">Header_1〜6</td><td class="m">300 × 内径37.6</td><td class="m">prim_len=300 prim_d=37.6</td><td class="">実測（2026-07-12）</td></tr><tr><th>集合部</th><td class="m">Col_Out_L / R</td><td class="m">90 × 内径65</td><td class="m">col_len=90 col_d=65</td><td class="">実測</td></tr><tr><th>集合部 → クロスパイプ</th><td class="m">Sec1_1_L / R</td><td class="m">750 × 内径52.6（両バンク）</td><td class="m">sec_len=750 sec_d=52.6</td><td class="">実測。純正は、この管と次の管がクロスせずに1本で、バンク1が1190、バンク2が880</td></tr><tr><th>クロスパイプ</th><td class="m">X-Pipe の接合</td><td class="m">4本の端を1点でつなぐ</td><td class="m">xpipe=1（同じ形）。純正は xpipe=0</td><td class="">サクラム製。純正の寸法がもとで、触媒の位置は純正と同じ（運営者）。実物は2本を縦に並べて楕円でつなぐ形で、楕円52.6 × 105.2で計算しても差は小さい</td></tr><tr><th>クロスパイプ → 触媒</th><td class="m">Sec1_Mid_L / R</td><td class="m">440 × 内径52.6</td><td class="m">mid_len=440</td><td class="">実測</td></tr><tr><th>触媒の入口のテーパー</th><td class="m">Sec1_CatTaper_L / R</td><td class="m">120（52.6 → 105.6）</td><td class="m">cat_taper=120</td><td class="">実測</td></tr><tr><th>触媒</th><td class="m">FrontCat</td><td class="m">180 × 内径105.6、200cpsi</td><td class="m">cat_len=180 cat_d=105.6 cat_cpsi=400 cat_wall=0.05</td><td class="w">400cpsiは運営者の決定（2026-12-16）。販売店の商品説明2件が「純正は400cpsi」。担体の壁0.05mm（金属の箔）は仮定。プリセットは200cpsiのまま</td></tr><tr><th>触媒の出口 → H</th><td class="m">Sec1_2 ＋ Sec2_1</td><td class="m">270 × 内径52.6 ＋ 80 × 内径49.6（Hは350後ろ）</td><td class="m">post_cat_len=220 h_offset=50（合わせて270）</td><td class="w">270は運営者の値（2026-12-16）。内径が52.6から60に変わる位置は仮定。プリセットは350のまま</td></tr><tr><th>セクション2の内径</th><td class="m">Sec2_*</td><td class="m">49.6</td><td class="m">sec2_d=60</td><td class="w">運営者（2026-12-16）。プリセットは49.6のまま</td></tr><tr><th>H</th><td class="m">H_Junc_L / R ＋ Sec2_H_Cross</td><td class="m">つなぎ管150 × 内径49.6。両端は2ccの容積</td><td class="m">h_cross_len=150（内径はセクション2と同じ60。両端は体積なしの接合）</td><td class="w">つなぎ管の長さと内径は仮定</td></tr><tr><th>H → 箱</th><td class="m">Sec2_H ＋ Sec2_2</td><td class="m">200 + 800 × 内径49.6</td><td class="m">h_len=200 res_offset=590（合わせて790）</td><td class="w">純正のセクション2の写真の比（全長2200、読み取りの誤差±5%ほど）。プリセットは1000のまま</td></tr><tr><th>箱（レゾネーター）</th><td class="m">Resonator_L / R</td><td class="m">300 × 内径90（左右別々）</td><td class="m">res_len=270 res_d=80（左右別々。中でつなぐ res_join=1 にしても差は1.0以下）</td><td class="w">実物にも純正にもある（運営者、2026-12-16）。長さは写真の比。厚み約70・幅約146は運営者の見立てで、片側ぶんの内径80に当たる。実測ではない</td></tr><tr><th>箱 → マフラー</th><td class="m">Sec2_3_L / R</td><td class="m">820 × 内径49.6</td><td class="m">rear_tail_len=1010</td><td class="w">写真の比。セクション2の全長2200は運営者の実測</td></tr><tr><th>マフラー</th><td class="m">Muf_ChamberA / B、Muf_Pass1 / 2</td><td class="m">46L（27.6 + 18.4）、通し管1130と1930 × 内径65</td><td class="m">muf_vol_l=46 muf_split=0.6 pass1_len=1130 pass2_len=1930 pass_d=65</td><td class="">ケースの外寸は運営者の実測（1000 × 300 × 160、外形で約48L）。通し管の長さは、ケースの長さから割り出した値。入口の管の長さは計算に入っていない</td></tr><tr><th>テールパイプ</th><td class="m">—</td><td class="m">150 × 内径68</td><td class="m">tail_len=150 tail_d=68</td><td class="">プリセット</td></tr></tbody>
+  </table></div>
+</section>
+
+<section>
+  <h2>純正（運営者の寸法）</h2>
+  <p>クロスパイプが無く、集合部から触媒のテーパー入口まで、バンク1が1190mm、バンク2が880mmです。触媒から後ろと吸気は、この車と同じです。計算の引数は、この車の引数に <code>xpipe=0 sec_len=750 sec_len_r=440 mid_len=440</code> を足したものです。</p>
+  <figure><svg viewBox="0 0 1180 372" role="img" aria-label="純正の排気。クロスパイプなし。集合部から触媒のテーパー入口まで、バンク1は1190mm、バンク2は880mm。触媒から後ろはこの車と同じ。"><line x1="104.3" y1="106.0" x2="174.8" y2="113.8" stroke="#9A9AA8" stroke-width="2.2"/><line x1="104.3" y1="118.0" x2="174.8" y2="118.0" stroke="#9A9AA8" stroke-width="2.2"/><line x1="104.3" y1="130.0" x2="174.8" y2="122.2" stroke="#9A9AA8" stroke-width="2.2"/><rect x="174.8" y="112.8" width="21.1" height="10.4" rx="1.5" fill="none" stroke="#9A9AA8" stroke-width="1.4"/><text x="98.3" y="122.0" text-anchor="end" class="b">バンク1</text><rect x="196.0" y="113.8" width="279.6" height="8.4" rx="1.5" fill="none" stroke="#9A9AA8" stroke-width="1.4"/><text x="335.8" y="92.0" text-anchor="middle" class="l">1190</text><text x="335.8" y="103.0" text-anchor="middle" class="s">内径52.6</text><polygon points="475.6,113.8 503.8,109.6 503.8,126.4 475.6,122.2" fill="none" stroke="#9A9AA8" stroke-width="1.4"/><rect x="503.8" y="109.6" width="42.3" height="16.9" rx="1.5" fill="#17171C" stroke="#9A9AA8" stroke-width="1.4"/><line x1="509.8" y1="111.6" x2="509.8" y2="124.4" stroke="#70707E" stroke-width="0.6"/><line x1="515.8" y1="111.6" x2="515.8" y2="124.4" stroke="#70707E" stroke-width="0.6"/><line x1="521.8" y1="111.6" x2="521.8" y2="124.4" stroke="#70707E" stroke-width="0.6"/><line x1="527.8" y1="111.6" x2="527.8" y2="124.4" stroke="#70707E" stroke-width="0.6"/><line x1="533.8" y1="111.6" x2="533.8" y2="124.4" stroke="#70707E" stroke-width="0.6"/><line x1="539.8" y1="111.6" x2="539.8" y2="124.4" stroke="#70707E" stroke-width="0.6"/><text x="511.0" y="65.0" text-anchor="middle" class="l">触媒 180</text><text x="511.0" y="76.0" text-anchor="middle" class="s">内径105.6・400cpsi</text><rect x="546.1" y="113.5" width="63.4" height="9.0" rx="1.5" fill="none" stroke="#9A9AA8" stroke-width="1.4"/><text x="577.9" y="92.0" text-anchor="middle" class="l">270</text><text x="577.9" y="103.0" text-anchor="middle" class="s">内径52.6 → 60</text><rect x="609.6" y="113.2" width="185.6" height="9.6" rx="1.5" fill="none" stroke="#F64A50" stroke-width="1.4" stroke-dasharray="5 3"/><text x="702.4" y="92.0" text-anchor="middle" class="l w">790</text><text x="702.4" y="103.0" text-anchor="middle" class="s">内径60・写真の比</text><rect x="858.7" y="113.2" width="237.3" height="9.6" rx="1.5" fill="none" stroke="#F64A50" stroke-width="1.4" stroke-dasharray="5 3"/><text x="977.4" y="92.0" text-anchor="middle" class="l w">1010</text><text x="977.4" y="103.0" text-anchor="middle" class="s">内径60・写真の比</text><line x1="177.2" y1="214.0" x2="247.7" y2="221.8" stroke="#9A9AA8" stroke-width="2.2"/><line x1="177.2" y1="226.0" x2="247.7" y2="226.0" stroke="#9A9AA8" stroke-width="2.2"/><line x1="177.2" y1="238.0" x2="247.7" y2="230.2" stroke="#9A9AA8" stroke-width="2.2"/><rect x="247.7" y="220.8" width="21.1" height="10.4" rx="1.5" fill="none" stroke="#9A9AA8" stroke-width="1.4"/><text x="171.2" y="230.0" text-anchor="end" class="b">バンク2</text><rect x="268.9" y="221.8" width="206.8" height="8.4" rx="1.5" fill="none" stroke="#9A9AA8" stroke-width="1.4"/><text x="372.2" y="250.0" text-anchor="middle" class="l">880</text><text x="372.2" y="261.0" text-anchor="middle" class="s">内径52.6</text><polygon points="475.6,221.8 503.8,217.6 503.8,234.4 475.6,230.2" fill="none" stroke="#9A9AA8" stroke-width="1.4"/><rect x="503.8" y="217.6" width="42.3" height="16.9" rx="1.5" fill="#17171C" stroke="#9A9AA8" stroke-width="1.4"/><line x1="509.8" y1="219.6" x2="509.8" y2="232.4" stroke="#70707E" stroke-width="0.6"/><line x1="515.8" y1="219.6" x2="515.8" y2="232.4" stroke="#70707E" stroke-width="0.6"/><line x1="521.8" y1="219.6" x2="521.8" y2="232.4" stroke="#70707E" stroke-width="0.6"/><line x1="527.8" y1="219.6" x2="527.8" y2="232.4" stroke="#70707E" stroke-width="0.6"/><line x1="533.8" y1="219.6" x2="533.8" y2="232.4" stroke="#70707E" stroke-width="0.6"/><line x1="539.8" y1="219.6" x2="539.8" y2="232.4" stroke="#70707E" stroke-width="0.6"/><text x="511.0" y="277.0" text-anchor="middle" class="l">触媒 180</text><text x="511.0" y="288.0" text-anchor="middle" class="s">内径105.6・400cpsi</text><rect x="546.1" y="221.5" width="63.4" height="9.0" rx="1.5" fill="none" stroke="#9A9AA8" stroke-width="1.4"/><text x="577.9" y="250.0" text-anchor="middle" class="l">270</text><text x="577.9" y="261.0" text-anchor="middle" class="s">内径52.6 → 60</text><rect x="609.6" y="221.2" width="185.6" height="9.6" rx="1.5" fill="none" stroke="#F64A50" stroke-width="1.4" stroke-dasharray="5 3"/><text x="702.4" y="250.0" text-anchor="middle" class="l w">790</text><text x="702.4" y="261.0" text-anchor="middle" class="s">内径60・写真の比</text><rect x="858.7" y="221.2" width="237.3" height="9.6" rx="1.5" fill="none" stroke="#F64A50" stroke-width="1.4" stroke-dasharray="5 3"/><text x="977.4" y="250.0" text-anchor="middle" class="l w">1010</text><text x="977.4" y="261.0" text-anchor="middle" class="s">内径60・写真の比</text><line x1="609.6" y1="122" x2="609.6" y2="222" stroke="#26AEE4" stroke-width="2.4"/><text x="617.6" y="169.0" class="k">H</text><text x="617.6" y="181.0" class="s">つなぎ管150・内径60（仮定）</text><rect x="795.2" y="105" width="63.4" height="134" rx="3" fill="#17171C" stroke="#F64A50" stroke-width="1.4" stroke-dasharray="5 3"/><text x="827.0" y="163.0" text-anchor="middle" class="l w">箱 270</text><text x="827.0" y="176.0" text-anchor="middle" class="s">厚み約70</text><text x="827.0" y="188.0" text-anchor="middle" class="s">幅約146</text><rect x="1096.0" y="96" width="46" height="152" rx="3" fill="#17171C" stroke="#9A9AA8" stroke-width="1.4"/><text x="1119.0" y="170.0" text-anchor="middle" class="s">マフラー</text><text x="1119.0" y="183.0" text-anchor="middle" class="s">46L</text><line x1="196.0" y1="302" x2="1096.0" y2="302" stroke="#70707E" stroke-width="1"/><line x1="196.0" y1="298" x2="196.0" y2="306" stroke="#70707E" stroke-width="1"/><text x="196.0" y="319" text-anchor="middle" class="n">0</text><text x="196.0" y="331" text-anchor="end" class="s">バンク1の集合部の出口</text><line x1="268.9" y1="298" x2="268.9" y2="306" stroke="#70707E" stroke-width="1"/><text x="268.9" y="319" text-anchor="middle" class="n">310</text><text x="268.9" y="331" text-anchor="start" class="s">バンク2の集合部の出口</text><line x1="475.6" y1="298" x2="475.6" y2="306" stroke="#70707E" stroke-width="1"/><text x="475.6" y="319" text-anchor="middle" class="n">1190</text><text x="475.6" y="331" text-anchor="middle" class="s">触媒の入口</text><line x1="546.1" y1="298" x2="546.1" y2="306" stroke="#70707E" stroke-width="1"/><text x="546.1" y="319" text-anchor="middle" class="n">1490</text><text x="546.1" y="331" text-anchor="middle" class="s">触媒の出口</text><line x1="609.6" y1="298" x2="609.6" y2="306" stroke="#70707E" stroke-width="1"/><text x="609.6" y="319" text-anchor="middle" class="n">1760</text><text x="609.6" y="331" text-anchor="middle" class="s">H</text><line x1="795.2" y1="298" x2="795.2" y2="306" stroke="#70707E" stroke-width="1"/><text x="795.2" y="319" text-anchor="middle" class="n">2550</text><text x="795.2" y="331" text-anchor="middle" class="s">箱</text><line x1="858.7" y1="298" x2="858.7" y2="306" stroke="#70707E" stroke-width="1"/><text x="858.7" y="319" text-anchor="middle" class="n">2820</text><line x1="1096.0" y1="298" x2="1096.0" y2="306" stroke="#70707E" stroke-width="1"/><text x="1096.0" y="319" text-anchor="middle" class="n">3830</text><text x="1096.0" y="331" text-anchor="middle" class="s">マフラー</text></svg>
+    <figcaption>触媒の位置をそろえて描いた図。バンク2は、集合部が310mm後ろにある。</figcaption>
+  </figure>
+</section>
+
+<section>
+  <h2>決まっていない寸法と、その影響</h2>
+  <p>流入空気（%）がどれだけ動くかを、全開・設定Dの計算で出したものです。3100rpm以上は、どれもほとんど動きません。</p>
+  <div class="tw"><table style="min-width:760px">
+    <thead><tr><th>寸法</th><th>動く所</th><th>動く大きさ</th></tr></thead>
+    <tbody><tr><th>箱の厚み・幅（内側の断面積）</th><td>この車の1600〜1800rpm、純正の1800〜2200rpm</td><td>厚み10mmで、この車の1800rpmが約4ポイント、1600rpmが約3ポイント（向きは逆）。幅10mmは厚み約6mmと同じ</td></tr><tr><th>箱の長さ</th><td>この車の1600〜1800rpm</td><td>10mmで約0.5ポイント</td></tr><tr><th>箱の位置（Hからの距離）</th><td>この車の1600〜1800rpm</td><td>10mmで約0.4ポイント</td></tr><tr><th>触媒の担体の壁（金属の箔かセラミックか）</th><td>純正の2100〜2200rpm</td><td>セラミックの厚さ（0.165mm）にすると5〜6ポイント上がる</td></tr><tr><th>Hのつなぎ管の長さ・内径、Hの位置</th><td>1600〜1800rpm</td><td>3〜5ポイント以下（箱を入れる前の形での計算）</td></tr><tr><th>マフラーの入口の管の長さ</th><td>—</td><td>計算に入っていない</td></tr></tbody>
+  </table></div>
+</section>
+
+<style>
+.fix{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:2px 28px;margin-top:12px}
+.fix label{display:flex;align-items:center;gap:10px;padding:7px 0;border-bottom:1px solid var(--raise)}
+.fix span{flex:1;min-width:0}
+.fix input{width:92px;background:var(--raise);border:0;border-radius:3px;color:var(--strong);font:12px var(--mono);padding:6px 8px;text-align:right}
+.fix input:focus-visible,textarea:focus-visible,button:focus-visible{outline:2px solid #0A9BDB;outline-offset:1px}
+.fix input.ch{color:var(--blue)}
+.fix em{font:10px var(--mono);color:var(--dim);font-style:normal;width:30px}
+.free{display:flex;flex-direction:column;gap:6px;margin-top:16px}
+textarea{width:100%;background:var(--raise);border:0;border-radius:3px;color:var(--strong);font:12px/1.7 var(--mono);padding:10px 12px;resize:vertical}
+.out{margin-top:16px;display:flex;flex-direction:column;gap:8px}
+.bar{display:flex;align-items:center;gap:16px}
+button{background:rgba(10,155,219,.15);color:#6CCBEF;border:0;border-radius:3px;font:700 10px var(--ui);letter-spacing:.16em;padding:10px 16px;cursor:pointer}
+button:hover{background:rgba(10,155,219,.25)}
+#done{font:11px var(--mono);color:var(--dim)}
+</style>
+<section>
+  <h2>寸法を直す</h2>
+  <p>数字を直すと、下の文が変わります。その文をコピーして、チャットに貼ってください。変えた数字は青くなります。数字で書けないこと（管の形、箱の中の作りなど）は、メモの欄に書いてください。</p>
+  <div class="fix"><label for="b1"><span>純正のバンク1：集合部 → 触媒のテーパー入口</span><input id="b1" type="number" step="any" value="1190" data-name="純正のバンク1：集合部 → 触媒のテーパー入口" data-unit="mm" data-was="1190"><em>mm</em></label><label for="b2"><span>純正のバンク2：集合部 → 触媒のテーパー入口</span><input id="b2" type="number" step="any" value="880" data-name="純正のバンク2：集合部 → 触媒のテーパー入口" data-unit="mm" data-was="880"><em>mm</em></label><label for="pd"><span>触媒の前の管の内径</span><input id="pd" type="number" step="any" value="52.6" data-name="触媒の前の管の内径" data-unit="mm" data-was="52.6"><em>mm</em></label><label for="tp"><span>触媒の入口のテーパー</span><input id="tp" type="number" step="any" value="120" data-name="触媒の入口のテーパー" data-unit="mm" data-was="120"><em>mm</em></label><label for="cl"><span>触媒の長さ</span><input id="cl" type="number" step="any" value="180" data-name="触媒の長さ" data-unit="mm" data-was="180"><em>mm</em></label><label for="cd"><span>触媒の内径</span><input id="cd" type="number" step="any" value="105.6" data-name="触媒の内径" data-unit="mm" data-was="105.6"><em>mm</em></label><label for="cp"><span>触媒のセル密度</span><input id="cp" type="number" step="any" value="400" data-name="触媒のセル密度" data-unit="cpsi" data-was="400"><em>cpsi</em></label><label for="ho"><span>触媒の出口 → H</span><input id="ho" type="number" step="any" value="270" data-name="触媒の出口 → H" data-unit="mm" data-was="270"><em>mm</em></label><label for="s2"><span>セクション2の内径</span><input id="s2" type="number" step="any" value="60" data-name="セクション2の内径" data-unit="mm" data-was="60"><em>mm</em></label><label for="hc"><span>Hのつなぎ管の長さ</span><input id="hc" type="number" step="any" value="150" data-name="Hのつなぎ管の長さ" data-unit="mm" data-was="150"><em>mm</em></label><label for="hb"><span>H → 箱</span><input id="hb" type="number" step="any" value="790" data-name="H → 箱" data-unit="mm" data-was="790"><em>mm</em></label><label for="bl"><span>箱の長さ</span><input id="bl" type="number" step="any" value="270" data-name="箱の長さ" data-unit="mm" data-was="270"><em>mm</em></label><label for="bt"><span>箱の厚み</span><input id="bt" type="number" step="any" value="70" data-name="箱の厚み" data-unit="mm" data-was="70"><em>mm</em></label><label for="bw"><span>箱の幅</span><input id="bw" type="number" step="any" value="146" data-name="箱の幅" data-unit="mm" data-was="146"><em>mm</em></label><label for="bm"><span>箱 → マフラー</span><input id="bm" type="number" step="any" value="1010" data-name="箱 → マフラー" data-unit="mm" data-was="1010"><em>mm</em></label></div>
+  <div class="free"><label for="memo" class="note">メモ（数字で書けないこと）</label><textarea id="memo" rows="3" placeholder="例：箱の中は、管がそのまま通っていて…"></textarea></div>
+  <div class="out">
+    <label for="txt" class="note">チャットに貼る文</label>
+    <textarea id="txt" rows="18" readonly></textarea>
+    <div class="bar"><button id="copy" type="button">文をコピー</button><span id="done" role="status"></span></div>
+  </div>
+</section>
+</main>
+<script>
+(function(){
+  var ins=[].slice.call(document.querySelectorAll('.fix input')),memo=document.getElementById('memo'),txt=document.getElementById('txt'),done=document.getElementById('done');
+  function make(){
+    var lines=['排気の寸法（修正）'];
+    ins.forEach(function(i){var ch=String(i.value)!==String(i.dataset.was);i.classList.toggle('ch',ch);
+      lines.push('- '+i.dataset.name+'：'+i.value+' '+i.dataset.unit+(ch?'（'+i.dataset.was+' から変更）':''));});
+    if(memo.value.trim())lines.push('メモ：'+memo.value.trim());
+    txt.value=lines.join('\n');done.textContent='';
+  }
+  ins.forEach(function(i){i.addEventListener('input',make)});memo.addEventListener('input',make);make();
+  document.getElementById('copy').addEventListener('click',function(){
+    txt.select();
+    try{navigator.clipboard.writeText(txt.value).then(function(){done.textContent='コピーしました'},function(){done.textContent='コピーできませんでした。上の文を選んでコピーしてください'});}
+    catch(e){done.textContent='コピーできませんでした。上の文を選んでコピーしてください'}
+  });
+})();
+</script>
+</body>
+</html>

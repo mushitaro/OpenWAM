@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>排気のトポロジーと寸法</title>
+<meta name="claude:search" content="E46 M3（S54）の排気系を、1Dシミュレーションがどう組んでいるかを示す図と寸法表。この車の排気と純正の排気の図、OpenWAMのプリセットといまの計算の寸法の対応、決まっていない寸法とその影響を並べ、寸法を直して文章で書き出せる。黒地の計器風の画面。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+/* one world: black instrument panel. layout: one column, diagrams scroll sideways on their own */
+:root{--bg:#000;--panel:#0A0A0D;--raise:#17171C;--rule:#2A2A33;--dim:#70707E;--text:#C6C6CF;--strong:#F2F2F5;--blue:#26AEE4;--violet:#9B84E8;--red:#F64A50;
+  --ui:Inter,"Hiragino Sans","Yu Gothic UI",system-ui,sans-serif;--mono:ui-monospace,"SF Mono","Cascadia Mono",Consolas,"Hiragino Sans",monospace;color-scheme:dark}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--text);font:13px/1.7 var(--ui)}
+main{max-width:1220px;margin:0 auto;padding:0 20px 56px;display:flex;flex-direction:column;gap:36px}
+h2{font-size:10px;font-weight:700;letter-spacing:.16em;text-transform:uppercase;color:var(--text);margin:0 0 4px}
+p{margin:0;max-width:74ch}
+.note{color:var(--dim);font-size:12px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+header{position:relative;height:48px;display:flex;align-items:center;gap:20px;padding:0 20px;background:var(--panel)}
+header::after{content:"";position:absolute;inset:auto 0 0 0;height:2px;background:linear-gradient(to right,#0A9BDB 0 33.333%,#9B84E8 33.333% 66.667%,#F11A22 66.667% 100%)}
+h1{font-size:14px;font-weight:700;letter-spacing:.16em;margin:0;color:#DFDFE6}
+h1 span{letter-spacing:-.02em}
+header small{font:10px var(--mono);color:var(--dim)}
+.lead{padding-top:22px}
+</style>
+<header>
+  <h1>排気のトポロジー <span aria-hidden="true"><b style="color:#0A9BDB">/</b><b style="color:#9B84E8">/</b><b style="color:#F11A22">/</b></span> 寸法</h1>
+  <small>2026-12-16 夜 · light_ve.cpp 4321ae61 · v14_owner.json</small>
+</header>
+<main>
+<section class="lead">
+  <p>いまの計算が排気をどう組んでいるかを、そのまま描きました。上がこの車、下が純正です。赤い破線は、実測ではない寸法（写真の比、見立て）です。寸法は、いちばん下で直せます。</p>
+  <p class="note" style="margin-top:10px">2026-12-16に直した所：セクション2の中ほどの箱（レゾネーター）は実物にある。セクション2の内径は60mm。触媒は400cpsi。Hは触媒の出口から270mm。純正は、集合部から触媒までバンク1が1190mm、バンク2が880mm。マフラーの大きさは実測の記録どおり（46L）。OpenWAMのプリセット（v14_owner.json）は、まだ直していません。</p>
+</section>
+
+<style>
+figure{margin:10px 0 0;overflow-x:auto;background:var(--panel);border-radius:4px;padding:6px 0}
+figure svg{display:block;width:1180px;max-width:none;height:auto}
+figcaption{padding:2px 16px 8px;color:var(--dim);font-size:12px}
+svg .l{font:600 11.5px var(--mono);fill:#F2F2F5}
+svg .l.w{fill:#F64A50}
+svg .s{font:10px var(--ui);fill:#70707E}
+svg .n{font:10.5px var(--mono);fill:#C6C6CF}
+svg .b{font:600 10.5px var(--ui);fill:#C6C6CF}
+svg .k{font:700 11.5px var(--ui);fill:#26AEE4}
+.legend{display:flex;flex-wrap:wrap;gap:6px 22px;margin-top:8px;font-size:12px;color:var(--dim)}
+.legend i{display:inline-block;width:22px;height:0;border-top:2px solid;vertical-align:middle;margin-right:7px}
+</style>
+<section>
+  <h2>この車（いまの計算）</h2>
+  <p>長さは管の長さ（mm）で、横の縮尺はそろえてあります。箱は2本の管をまたぐ1つの箱ですが、計算では、2本の管がそれぞれ内径80mmの部屋を通る形にしています（中でつないでも、結果の差は1.0以下）。</p>
+  <figure>__OWNER__
+    <figcaption>集合部の出口から、クロスパイプが750mm、触媒の出口が1490mm、Hが1760mm、箱が2550〜2820mm、マフラーが3830mm。</figcaption>
+  </figure>
+  <div class="legend">
+    <span><i style="border-color:#26AEE4"></i>左右のバンクをつなぐ所（クロスパイプ、H）</span>
+    <span><i style="border-color:#F64A50;border-top-style:dashed"></i>実測ではない寸法（写真の比、見立て）</span>
+    <span><i style="border-color:#9A9AA8"></i>実測、または運営者の値</span>
+  </div>
+</section>
+
+<style>
+.tw{overflow-x:auto;margin-top:10px}
+table{border-collapse:collapse;width:100%;min-width:980px;font-size:12px}
+thead th{font-size:10px;font-weight:700;letter-spacing:.14em;color:var(--dim);text-align:left;padding:8px 10px;border-bottom:1px solid var(--rule);white-space:nowrap}
+tbody th{font-weight:600;color:var(--strong);text-align:left;white-space:nowrap}
+tbody th,tbody td{padding:7px 10px;border-bottom:1px solid var(--raise);vertical-align:top}
+td.m{font-family:var(--mono);font-size:11px;color:var(--text)}
+td.w{color:var(--red)}
+</style>
+<section>
+  <h2>寸法の対応（上流から順）</h2>
+  <p>OpenWAMの列は <code>frontend/presets/v14_owner.json</code> と <code>wam_generator.py</code> から読んだ値で、直していません。「いまの計算」の列は、軽い計算核（<code>light_ve.cpp</code>）に渡している引数です。赤い字は、実測ではない所と、プリセットと食い違っている所です。</p>
+  <div class="tw"><table>
+    <thead><tr><th>区間</th><th>OpenWAMの管</th><th>OpenWAMの寸法（mm）</th><th>いまの計算の引数</th><th>出どころ</th></tr></thead>
+    <tbody>__ROWS__</tbody>
+  </table></div>
+</section>
+
+<section>
+  <h2>純正（運営者の寸法）</h2>
+  <p>クロスパイプが無く、集合部から触媒のテーパー入口まで、バンク1が1190mm、バンク2が880mmです。触媒から後ろと吸気は、この車と同じです。計算の引数は、この車の引数に <code>xpipe=0 sec_len=750 sec_len_r=440 mid_len=440</code> を足したものです。</p>
+  <figure>__FACTORY__
+    <figcaption>触媒の位置をそろえて描いた図。バンク2は、集合部が310mm後ろにある。</figcaption>
+  </figure>
+</section>
+
+<section>
+  <h2>決まっていない寸法と、その影響</h2>
+  <p>流入空気（%）がどれだけ動くかを、全開・設定Dの計算で出したものです。3100rpm以上は、どれもほとんど動きません。</p>
+  <div class="tw"><table style="min-width:760px">
+    <thead><tr><th>寸法</th><th>動く所</th><th>動く大きさ</th></tr></thead>
+    <tbody>__OPEN__</tbody>
+  </table></div>
+</section>
+
+<style>
+.fix{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:2px 28px;margin-top:12px}
+.fix label{display:flex;align-items:center;gap:10px;padding:7px 0;border-bottom:1px solid var(--raise)}
+.fix span{flex:1;min-width:0}
+.fix input{width:92px;background:var(--raise);border:0;border-radius:3px;color:var(--strong);font:12px var(--mono);padding:6px 8px;text-align:right}
+.fix input:focus-visible,textarea:focus-visible,button:focus-visible{outline:2px solid #0A9BDB;outline-offset:1px}
+.fix input.ch{color:var(--blue)}
+.fix em{font:10px var(--mono);color:var(--dim);font-style:normal;width:30px}
+.free{display:flex;flex-direction:column;gap:6px;margin-top:16px}
+textarea{width:100%;background:var(--raise);border:0;border-radius:3px;color:var(--strong);font:12px/1.7 var(--mono);padding:10px 12px;resize:vertical}
+.out{margin-top:16px;display:flex;flex-direction:column;gap:8px}
+.bar{display:flex;align-items:center;gap:16px}
+button{background:rgba(10,155,219,.15);color:#6CCBEF;border:0;border-radius:3px;font:700 10px var(--ui);letter-spacing:.16em;padding:10px 16px;cursor:pointer}
+button:hover{background:rgba(10,155,219,.25)}
+#done{font:11px var(--mono);color:var(--dim)}
+</style>
+<section>
+  <h2>寸法を直す</h2>
+  <p>数字を直すと、下の文が変わります。その文をコピーして、チャットに貼ってください。変えた数字は青くなります。数字で書けないこと（管の形、箱の中の作りなど）は、メモの欄に書いてください。</p>
+  <div class="fix">__FAC__</div>
+  <div class="free"><label for="memo" class="note">メモ（数字で書けないこと）</label><textarea id="memo" rows="3" placeholder="例：箱の中は、管がそのまま通っていて…"></textarea></div>
+  <div class="out">
+    <label for="txt" class="note">チャットに貼る文</label>
+    <textarea id="txt" rows="18" readonly></textarea>
+    <div class="bar"><button id="copy" type="button">文をコピー</button><span id="done" role="status"></span></div>
+  </div>
+</section>
+</main>
+<script>
+(function(){
+  var ins=[].slice.call(document.querySelectorAll('.fix input')),memo=document.getElementById('memo'),txt=document.getElementById('txt'),done=document.getElementById('done');
+  function make(){
+    var lines=['排気の寸法（修正）'];
+    ins.forEach(function(i){var ch=String(i.value)!==String(i.dataset.was);i.classList.toggle('ch',ch);
+      lines.push('- '+i.dataset.name+'：'+i.value+' '+i.dataset.unit+(ch?'（'+i.dataset.was+' から変更）':''));});
+    if(memo.value.trim())lines.push('メモ：'+memo.value.trim());
+    txt.value=lines.join('\n');done.textContent='';
+  }
+  ins.forEach(function(i){i.addEventListener('input',make)});memo.addEventListener('input',make);make();
+  document.getElementById('copy').addEventListener('click',function(){
+    txt.select();
+    try{navigator.clipboard.writeText(txt.value).then(function(){done.textContent='コピーしました'},function(){done.textContent='コピーできませんでした。上の文を選んでコピーしてください'});}
+    catch(e){done.textContent='コピーできませんでした。上の文を選んでコピーしてください'}
+  });
+})();
+</script>
+</body>
+</html>
