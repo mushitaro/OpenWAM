@@ -416,6 +416,7 @@ static Par defaults() {
   v["cat_taper"] = 120; v["cat_d"] = 105.6; v["cat_len"] = 180; v["post_cat_len"] = 270; v["sec2_d"] = 49.6; v["h_offset"] = 80;
   v["h_cross_d"] = -1;   // bore of the H balance tube [mm]; negative: the section 2 bore
   v["h_pipe"] = 1; v["h_cross_len"] = 150; v["h_len"] = 200; v["res_offset"] = 800; v["res_len"] = 300; v["res_d"] = 90; v["rear_tail_len"] = 970;
+  v["res_join"] = 0;     // box in section 2: 0 = each pipe has its own chamber, 1 = the two chambers are open to each other half-way along
   v["muf_vol_l"] = 46; v["muf_split"] = 0.6; v["pass1_len"] = 1130; v["pass2_len"] = 1930; v["pass_d"] = 65; v["tail_len"] = 150; v["tail_d"] = 68;
   // wall temperatures [K]
   v["Tw_in"] = 313; v["Tw_inport"] = 400; v["Tw_export"] = 873; v["Tw_prim"] = 1073; v["Tw_col"] = 973; v["Tw_sec"] = 653;
@@ -507,7 +508,7 @@ struct Model {
   Engine E; Par P;
   std::vector<Pipe> duct, box, trumpet, runner, rail, tap, ret, prim, col, mid, xsec, post, rear, res, out, hx, pass, tail;
   std::vector<Cyl> cyl; std::vector<Vol> vols; Vol amb_in, amb_ex;   // vols: catalyst cans or muffler chambers, airbox
-  Junction jc[2]; std::vector<Junction> jx, jh;   // collectors; crosspipe (one 4-way junction or two joints); H-pipe tees
+  Junction jc[2]; std::vector<Junction> jx, jh, jr;   // collectors; crosspipe (one 4-way junction or two joints); H-pipe tees
   struct EndLink { Pipe* p; int side; Vol* v; double area = -1; };  // pipe end <-> volume; area: -1 = open end, 0 = wall
   struct Port { Pipe* p; int side; int i0, i1; Vol v; Pipe* into; double area = -1; };   // pipe end opening sideways into cells [i0, i1) of another pipe; area as in EndLink
   std::vector<Port> ports;
@@ -537,7 +538,8 @@ struct Model {
     const int airbox = (int)P("airbox");
     vols.resize(airbox == 1 ? 3 : 2);
     const bool hpipe = full && P("h_pipe") != 0;   // h_pipe 0: no balance pipe between the banks (for sensitivity checks)
-    if (full) { post.resize(2); rear.resize(2); res.resize(2); out.resize(2); hx.resize(hpipe ? 1 : 0); pass.resize(2); tail.resize(2); jh.resize(2); }
+    const bool rjoin = full && P("res_join") != 0;
+    if (full) { post.resize(2); rear.resize(2); res.resize(rjoin ? 4 : 2); jr.resize(rjoin ? 1 : 0); out.resize(2); hx.resize(hpipe ? 1 : 0); pass.resize(2); tail.resize(2); jh.resize(2); }
     amb_in.name = "ambient_in"; amb_in.fixed = true; amb_in.p = pa; amb_in.T = Ta; amb_in.Y = 0;
     amb_ex = amb_in; amb_ex.name = "ambient_ex";
     for (int i = 0; i < 6; ++i) {
@@ -621,10 +623,16 @@ struct Model {
         }
         post[b].build("post" + sd, {{0, ds}, {lp - 0.02, ds}, {lp + 0.02, d2}, {lp + P("h_offset") * mm, d2}}, {{1e9, Twr}}, dxe);
         rear[b].build("rear" + sd, {{0, d2}, {(P("h_len") + P("res_offset")) * mm, d2}}, {{1e9, Twr}}, dxe);
-        res[b].build("resonator" + sd, {{0, dr}, {P("res_len") * mm, dr}}, {{1e9, Twr}}, dxe);
+        const double lr = P("res_len") * mm * (rjoin ? 0.5 : 1.0);
+        res[b].build("resonator" + sd, {{0, dr}, {lr, dr}}, {{1e9, Twr}}, dxe);
         out[b].build("out" + sd, {{0, d2}, {P("rear_tail_len") * mm, d2}}, {{1e9, Twr}}, dxe);
         for (Pipe* q : {&post[b], &rear[b], &res[b], &out[b]}) q->fill(pa, 650, 1);
-        steps.push_back({&mid[b], &post[b]}); steps.push_back({&rear[b], &res[b]}); steps.push_back({&res[b], &out[b]});
+        steps.push_back({&mid[b], &post[b]}); steps.push_back({&rear[b], &res[b]});
+        if (rjoin) {   // second half of the chamber; the four half-chamber ends meet in one junction of equal pressure
+          res[2 + b].build("resonator2" + sd, {{0, dr}, {lr, dr}}, {{1e9, Twr}}, dxe); res[2 + b].fill(pa, 650, 1);
+          jr[0].ends.push_back({&res[b], 1}); jr[0].ends.push_back({&res[2 + b], 0});
+        }
+        steps.push_back({&res[rjoin ? 2 + b : b], &out[b]});
         jh[b].ends = {{&post[b], 1}, {&rear[b], 0}};
         if (hpipe) jh[b].ends.push_back({&hx[0], b});
       } else {
@@ -697,6 +705,7 @@ struct Model {
     junction(jc[0]); junction(jc[1]);
     for (auto& j : jx) junction(j);
     for (auto& j : jh) junction(j);
+    for (auto& j : jr) junction(j);
     for (auto& st : steps) orifice(st.first, st.second, 1.0);   // throat = the smaller pipe: contraction without loss, expansion without pressure recovery
     for (auto& e : ends) endVol(e.p, e.side, *e.v, e.area >= 0 ? e.area : e.side ? e.p->Af[e.p->n] : e.p->Af[0]);
     for (auto& l : links) volOrifice(*l.a, *l.b, l.area);
