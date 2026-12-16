@@ -105,6 +105,7 @@ struct Pipe {
   std::vector<double> rho, u, p, Y, T, c;             // primitives
   double FL[4] = {0, 0, 0, 0}, FR[4] = {0, 0, 0, 0};  // end fluxes in +x direction
   double heat = 0;                                    // wall heat rate of the current stage (W, into gas)
+  std::vector<double> Ks, Hs, Ts;                     // catalyst substrate cells: laminar resistance and heat exchange [1/m2], substrate temperature [K] (empty: none)
   // prof: (x [m], diameter [m]) breakpoints, tw: (x_end [m], wall temperature [K]) segments
   void build(const std::string& nm, const std::vector<std::pair<double, double>>& prof,
              const std::vector<std::pair<double, double>>& tw, double dx_target) {
@@ -409,6 +410,9 @@ static Par defaults() {
   // downstream of the crosspipe. exhaust 1: catalyst, H-pipe, resonator, muffler chambers and pass pipes, tailpipes, as in the preset.
   //                             exhaust 0: cut at the catalyst can (volume + restriction).
   v["exhaust"] = 1; v["cat_vol_l"] = 1.576; v["tail_mm2"] = 1130;
+  // catalyst substrate: cat_cpsi > 0 fills the can with square channels (cells per square inch, wall thickness cat_wall [mm]): laminar friction and
+  // heat exchange with a substrate that follows the mean gas temperature (time constant cat_tau [s]). 0 = empty can (the earlier results).
+  v["cat_cpsi"] = 0; v["cat_wall"] = 0.05; v["cat_tau"] = 0.2;
   v["cat_taper"] = 120; v["cat_d"] = 105.6; v["cat_len"] = 180; v["post_cat_len"] = 270; v["sec2_d"] = 49.6; v["h_offset"] = 80;
   v["h_pipe"] = 1; v["h_cross_len"] = 150; v["h_len"] = 200; v["res_offset"] = 800; v["res_len"] = 300; v["res_d"] = 90; v["rear_tail_len"] = 970;
   v["muf_vol_l"] = 46; v["muf_split"] = 0.6; v["pass1_len"] = 1130; v["pass2_len"] = 1930; v["pass_d"] = 65; v["tail_len"] = 150; v["tail_d"] = 68;
@@ -609,6 +613,11 @@ struct Model {
         const double dc = P("cat_d") * mm, dr = P("res_d") * mm, dxe = P("dx_ex"), Twr = P("Tw_rear");
         double x1 = lm + P("cat_taper") * mm, x2 = x1 + P("cat_len") * mm, lp = P("post_cat_len") * mm;
         mid[b].build("mid" + sd, {{0, ds}, {lm, ds}, {x1, dc}, {x2, dc}}, {{x1, P("Tw_sec")}, {1e9, P("Tw_cat")}}, dxe);
+        if (P("cat_cpsi") > 0) {   // square channels: dp/L = 28.45 mu u_channel / dh^2, Nu = 2.98; u_channel = u / open frontal area
+          const double pitch = 0.0254 / std::sqrt(P("cat_cpsi")), dh = pitch - P("cat_wall") * mm, ofa = sqr(dh / pitch);
+          Pipe& m = mid[b]; m.Ks.assign(m.n, 0); m.Hs.assign(m.n, 0); m.Ts.assign(m.n, P("Tw_cat"));
+          for (int i = 0; i < m.n; ++i) if ((i + 0.5) * m.dx > x1) { m.Ks[i] = 28.45 / (ofa * dh * dh); m.Hs[i] = 4 * 2.98 * ofa / (dh * dh); }
+        }
         post[b].build("post" + sd, {{0, ds}, {lp - 0.02, ds}, {lp + 0.02, d2}, {lp + P("h_offset") * mm, d2}}, {{1e9, Twr}}, dxe);
         rear[b].build("rear" + sd, {{0, d2}, {(P("h_len") + P("res_offset")) * mm, d2}}, {{1e9, Twr}}, dxe);
         res[b].build("resonator" + sd, {{0, dr}, {P("res_len") * mm, dr}}, {{1e9, Twr}}, dxe);
@@ -720,6 +729,10 @@ struct Model {
         double wet = PI * D * p->dx, q = fr / 8 * p->rho[i] * std::fabs(p->u[i]) * g.cp * (p->Tw[i] - p->T[i]) * wet;
         d[1] += p->p[i] * (p->Af[i + 1] - p->Af[i]) - fr / 8 * p->rho[i] * p->u[i] * std::fabs(p->u[i]) * wet;
         d[2] += q; p->heat += q;
+        if (!p->Ks.empty() && p->Ks[i] > 0) {   // catalyst substrate
+          double qs = p->Hs[i] * mu * g.cp / 0.7 * (p->Ts[i] - p->T[i]) * p->Vc[i];
+          d[1] -= p->Ks[i] * mu * p->u[i] * p->Vc[i]; d[2] += qs; p->heat += qs;
+        }
         for (int k = 0; k < 4; ++k) Fp[k] = F[k];
       }
     }
@@ -787,6 +800,7 @@ struct Model {
     for (auto& p : col) a_pcat += wdt * p.p[p.n - 1] / 2;   // pressure just upstream of the crosspipe
     a_Tprim += wdt * prim[0].T[prim[0].n / 2]; a_Tsec += wdt * col[0].T[col[0].n / 2];
     for (Pipe* p : pipes()) a_heat += wdt * p->heat;
+    for (auto& m : mid) for (size_t i = 0; i < m.Ts.size(); ++i) if (m.Ks[i] > 0) m.Ts[i] += wdt / P("cat_tau") * (m.T[i] - m.Ts[i]);
     for (auto& c : cyl) { a_heat -= wdt * c.heat; a_work += wdt * c.work; }
   }
   double step(double tend) {   // one SSP-RK2 step, clipped at tend; returns dt
