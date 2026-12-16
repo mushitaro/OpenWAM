@@ -404,6 +404,7 @@ static Par defaults() {
   v["merge"] = 0;                       // 1: collectors and crosspipe section conserve the axial momentum of the merging streams (uses the common section)
                                         // 2: collectors only, 3: crosspipe only (to separate the two effects)
   v["sec_d"] = 52.6; v["sec_len"] = 750; v["mid_len"] = 440;
+  v["sec_len_r"] = -1;   // front pipe length of bank 2 (cylinders 4-6) [mm]; negative: same as sec_len (unequal lengths before the catalysts)
   v["ex_delay"] = 0;   // correction, not a dimension: extra front pipe length [mm] that makes the exhaust waves arrive later
   // downstream of the crosspipe. exhaust 1: catalyst, H-pipe, resonator, muffler chambers and pass pipes, tailpipes, as in the preset.
   //                             exhaust 0: cut at the catalyst can (volume + restriction).
@@ -600,7 +601,7 @@ struct Model {
     }
     for (int b = 0; b < 2; ++b) {
       const std::string sd = b ? "R" : "L";
-      double lc = P("col_len") * mm, ls = (P("sec_len") + P("ex_delay")) * mm, cone = 0.04;   // collector body, 40 mm cone, front pipe
+      double lc = P("col_len") * mm, ls = ((b && P("sec_len_r") >= 0 ? P("sec_len_r") : P("sec_len")) + P("ex_delay")) * mm, cone = 0.04;   // collector body, 40 mm cone, front pipe
       col[b].build("collector" + sd, {{0, P("col_d") * mm}, {lc - cone / 2, P("col_d") * mm}, {lc + cone / 2, P("sec_d") * mm}, {lc + ls, P("sec_d") * mm}},
                    {{lc, P("Tw_col")}, {1e9, P("Tw_sec")}}, P("dx_ex"));
       const double ds = P("sec_d") * mm, d2 = P("sec2_d") * mm, lm = P("mid_len") * mm;
