@@ -1,0 +1,36 @@
+"""Owner's car, corrected topology: one unverified dimension at a time (setting D, wide open, stock angles).  usage: sens.py <budget s>"""
+import concurrent.futures as cf, json, os, sys, threading, time
+os.environ.setdefault('OPENWAM_DATA_ROOT', os.path.expanduser('~/mnt/OpenWAM-data')); os.environ['LIGHT_VE_EXE'] = os.path.expanduser('~/lv/light_ve_h')
+SRC = os.path.expanduser('~/mnt/OpenWAM/Source/LightVE'); sys.path.insert(0, SRC); sys.path.insert(0, os.path.join(SRC, '..', '..', 'CSL_Simulator', 'backend'))
+sys.dont_write_bytecode = True
+from app.calibration_maps import load_maps, vanos_target
+from sweep import run, ro_factor
+SD = 'port_ex_len=120 Tw_export=673 Tw_prim=773 Tw_col=723 curtain_cd=0.65'
+B = dict(post_cat_len=220, h_offset=50, sec2_d=60, res_d=60, rear_tail_len=820, cat_cpsi=300, cat_wall=0.05)
+V = {'base': {}, 'H_220': dict(post_cat_len=170), 'H_320': dict(post_cat_len=270), 'step_30': dict(post_cat_len=30, h_offset=240),
+     'cross_50': dict(h_cross_len=50), 'cross_300': dict(h_cross_len=300), 'cross_d40': dict(h_cross_d=40),
+     'rear_1820': dict(rear_tail_len=520), 'rear_2420': dict(rear_tail_len=1120), 'muf_150': dict(muf_vol_l=150)}
+R = [1600, 1800, 2100, 2200, 2400, 2700, 2900, 3100, 3500, 3900, 4600, 5300]
+keys = sorted(((v, float(x)) for v in V for x in R), key=lambda t: (-t[1], t))
+app = os.path.join(os.environ['OPENWAM_DATA_ROOT'], 'active', 'app_data')
+maps = load_maps(app); si, se, rf = maps['kf_evan1_soll'], maps['kf_avan1_soll'], maps['kf_rf_soll']
+RO = max(rf['y_axis'])
+path = os.path.expanduser('~/lv/sens_cache.jsonl'); kept = {}
+if os.path.exists(path):
+    for l in open(path):
+        r = json.loads(l); kept[tuple(r['key'])] = r
+lock, t0, budget = threading.Lock(), time.time(), float(sys.argv[1])
+def one(key):
+    if key in kept: return key, kept[key]
+    if time.time() - t0 > budget: return key, None
+    v, rpm = key
+    f = ro_factor(rpm); ci, ce = vanos_target(si, rpm, RO * f), vanos_target(se, rpm, RO * f)
+    a = SD.split() + [f'{k}={x}' for k, x in {**B, **V[v]}.items()]
+    r = run([f'rpm={rpm}', f'ro={RO}', f'ro_factor={f}', f'in={ci}', f'ex={ce}', 'cycles=40', 'p_amb=96050', 'T_amb=293.15', 'rail=1', *a])
+    r.update(key=list(key), cam_in=ci, cam_ex=ce, args=' '.join(['rail=1', *a]))
+    with lock, open(path, 'a') as fh: fh.write(json.dumps(r) + '\n')
+    return key, r
+with cf.ThreadPoolExecutor(4) as pool:
+    res = dict(pool.map(one, keys))
+left = sum(v is None for v in res.values())
+print(f'{len(res) - left}/{len(res)} runs done, errors {sum(1 for v in res.values() if v and "error" in v)}')
