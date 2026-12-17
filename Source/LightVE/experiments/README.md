@@ -67,3 +67,8 @@
 | `run_v.sh` | 2026-12-15 |  | light_ve_throat | g_c.json g_d.json |  |
 | `run_w.sh` | 2026-12-15 |  | light_ve_rail |  | light_ve_map_proposal_20261215 |
 | `run_x.sh` | 2026-12-15 |  | light_ve_rail |  |  |
+
+## 追記（2026-12-17）
+
+- `scan1.sh`〜`scan5.sh` を足しました。2026-12-16に保存したときに、名前が `run_*.sh` でなかったために取りこぼしていたシェルです（上の表には入っていません。中身は実行したときのまま）。
+- `pages/` は、アーティファクトのページを作るもとです（`topo_build.py` と `topology_page.html` が「排気のトポロジーと寸法」、`vanos_map_page_template_v2_20261217.html` と `vanos_map_page_build.py` が「VANOSマップ変更案」。`*_v1_*` と `vanos_map_page_template.html` は直す前の版）。
