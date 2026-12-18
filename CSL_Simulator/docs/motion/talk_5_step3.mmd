@@ -1,0 +1,33 @@
+sequenceDiagram
+  box rgb(245,245,245) 車の中
+    actor U as ドライバー（声と手）
+    participant A as AI（スマホの音声チャット）
+    participant N as ナビ（Motion の画面）
+    participant D as DME
+  end
+  box rgb(235,242,250) 家
+    participant P as PC（Motion の画面と計算）
+  end
+  U->>A: 「記録を始めて」
+  A->>N: 記録を始める
+  Note over N: 画面が TUNE になる
+  Note over U,D: 走行中
+  U->>A: 「合ってきた？」
+  A->>N: λ フィードバックを読む
+  Note over N: データ処理：TUNER の VE と同じ計算
+  A-->>U: 読み上げ「変えたセルの 8 割が 3 % 以内です。2900 回転の開度 4 割が、まだ 6 % 濃いです」
+  Note over U,D: 停車中
+  U->>A: 「止めて、まとめて」
+  A-->>U: 読み上げ「記録を止めますか」
+  U->>A: 「はい」
+  A->>N: 記録を止める
+  Note over N: データ処理：成績表（見積もりの比、車の比、車 ÷ 見積もり）
+  A->>N: 画面を RESULT にする
+  A-->>U: 読み上げ「見積もりは 6 % 増、車は 4 % 増でした。向きは合い、大きさは少し小さいです」
+  U->>A: 「補正を置いて」
+  A->>N: 補正をマニフェストに置く
+  U->>N: 画面で押す：WRITE、確認
+  N->>D: 消去、書き込み、読み返し
+  U->>A: 「家で計算と比べておいて」
+  A->>N: ノートに書く（PC で確かめること）
+  N-->>P: 記録とノートを送る（SYNC）

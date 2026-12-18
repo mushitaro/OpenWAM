@@ -1,0 +1,28 @@
+sequenceDiagram
+  box rgb(245,245,245) 車の中
+    actor U as ドライバー（声と手）
+    participant A as AI（スマホの音声チャット）
+    participant N as ナビ（Motion の画面）
+    participant D as DME
+  end
+  box rgb(235,242,250) 家
+    participant P as PC（Motion の画面と計算）
+  end
+  Note over U,D: 停車中
+  U->>A: 「今日の結果で、書くものを用意して」
+  A->>N: カムのテストの結果を読む
+  Note over N: データ処理：純正以上だったセルを選び、kf_rf_soll の値を決める
+  A->>N: マニフェストに置く（VANOS 吸気、VANOS 排気、ALPHA-N）
+  A->>N: 画面を CHANGE にする
+  A-->>U: 読み上げ「吸気 6 セル、排気 2 セル、kf_rf_soll 14 セルを置きました。2400〜2900 回転、開度 2〜4 割です。書き込むのは画面のボタンです」
+  U->>N: 画面で見る：変わるセルの一覧と、前後の差
+  U->>N: 画面で押す：WRITE、確認
+  N->>D: いまの BIN を控える、消去、書き込み、読み返し
+  Note over N: 書き込みの間、画面は閉じられない
+  U->>A: 「書けた？」
+  A->>N: 状態を読む
+  A-->>U: 読み上げ「書き込みと読み返しが済みました。学習値をリセットしますか」
+  U->>A: 「いいよ」
+  A->>N: 学習値をリセットする
+  N->>D: 読む、消す、待つ、読み返す
+  A-->>U: 読み上げ「リセットしました。次は走って合わせます」
