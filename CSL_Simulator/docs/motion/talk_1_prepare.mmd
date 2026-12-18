@@ -2,18 +2,18 @@ sequenceDiagram
   box rgb(245,245,245) 車の中
     actor U as ドライバー（声と手）
     participant A as AI（スマホの音声チャット）
-    participant N as ナビ（Motion の画面）
+    participant N as ナビ（TUNER の VANOS）
     participant D as DME
   end
   box rgb(235,242,250) 家
-    participant P as PC（Motion の画面と計算）
+    participant P as PC（TUNER の VANOS と計算）
   end
   Note over U,D: 停車中
   U->>A: 「つないで、準備して」
   A->>N: 前に許したケーブルにつなぐ
   N->>D: DME の同一性と BIN を読む
   Note over N: 画面が STARTUP になる
-  Note over N: データ処理：BIN と見積もりファイルの照合、パッチ 4 つ、学習値、水温・油温
+  Note over N: データ処理：BIN と見積もりファイルの照合、パッチ 3 つ、学習値、水温・油温
   A->>N: 事前の確認を読む
   A-->>U: 読み上げ「BIN は見積もりファイルの前提と同じです。PATCH と WOT TH が入っていません」
   U->>A: 「入れておいて」

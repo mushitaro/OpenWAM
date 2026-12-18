@@ -2,12 +2,12 @@ sequenceDiagram
   box rgb(235,242,250) 家
     actor U as ユーザー
     participant B as AI（PC のセッション）
-    participant P as PC（Motion の画面）
+    participant P as PC（TUNER の VANOS）
     participant C as PC（計算：Source/LightVE）
   end
   box rgb(245,245,245) 車の中
     participant A as AI（スマホの音声チャット）
-    participant N as ナビ（Motion の画面）
+    participant N as ナビ（TUNER の VANOS）
   end
   U->>B: 「昨日の記録で、計算し直して」
   B->>P: 記録とノートを取り込む（OpenWAM-data に足す）
