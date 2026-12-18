@@ -5,7 +5,7 @@
 | 書いた日 | 2026-12-18 |
 | 書いた | Claude（チャットのセッション。運営者の指示「Claude Code に引き継ぐので、引き継げる形に纏めて」） |
 | 読む人 | Motion を作る Claude Code（Opus） |
-| 状態 | 設計は `MOTION_DESIGN.md` 0.7（2026-12-18）。M0（棚卸し `MOTION_M0_INVENTORY.md`）は済み、D0〜D8 は全部決まった（§5）。運営者のレビュー 10 問に答えた（`MOTION_REVIEW_0.6_ANSWERS.md`）。実装は、走れた領域の純粋な計算（`CSL_Simulator/frontend/lib/motion/drivenRegion.ts`）だけ。次は M1 |
+| 状態 | 設計は `MOTION_DESIGN.md` 0.8（2026-12-18）。M0 は済み、D0〜D8 は全部決まった（§5）。M1 の殻ができた（§6）：TUNER の VANOS の作業は手元の `feat/develop` から切ったブランチ `claude/vanos-m1`、見積もりファイルの第 1 版は `OpenWAM-data/active/vanos_estimate_v1_20261218/`。`vanos-collector` は新しい記録を受けない形にした（デプロイは運営者が決める）。次は M2 |
 
 この文書は入口。中身は設計書が持つ。ここに設計を写さない。
 
@@ -72,7 +72,22 @@ D0〜D8 は全部決まった。中身と理由は設計書 §2・§12。
 
 訊くときは、一度に一つ、材料と一緒に、問いを最後の段落に一つだけ置く。
 
-## 6. 次の仕事（M1）
+## 6. M1（殻はできた、2026-12-18）と次の仕事（M2）
+
+| できたもの | どこ |
+|---|---|
+| VANOS の作業（機能 `vanos`、`experimental`。`MODE_TABS` は STARTUP・VANOS・LOG・CALIBRATION・CO-WORK、WRITE の行は無し） | TUNER `src/lib/features.ts` |
+| 記録の形 `VANOS`（VE の組で、カムの RAM 読みを毎サンプル。ブロック 35 にバンク 1 のカム角は無い、設計書 §8.1） | TUNER `src/lib/log-engine/logProfile.ts` |
+| VANOS のタブ（見積もりファイルを読み、版・sha・BIN との照合を出す。手順 0〜3 は空の状態） | TUNER `src/components/VanosPanel.tsx` |
+| 見積もりファイルの読み取りと検査 | TUNER `src/lib/vanos/`（`estimate.ts`、`jsonSchema.ts`、Schema の写し）、`npm run verify:vanos` |
+| Schema と書き出し | `Source/LightVE/estimate/` |
+| 第 1 版 | `OpenWAM-data/active/vanos_estimate_v1_20261218/`（REPORT.md に中身と足りないもの） |
+| `vanos-collector` を読むだけに | `CSL_Simulator/vanos-collector/`（POST・DELETE は 410。デプロイは運営者が決める） |
+
+残り：途中の段の見積もり 520 点（第 2 版）。TUNER のブランチを `feat/develop` に入れるかは運営者が決める。
+
+以下は M1 を始める前に書いたもの。
+
 
 設計書 §11.2 の M1。始める前に揃えるもの：
 
@@ -91,7 +106,7 @@ M1 の中身：TUNER の VANOS の作業の殻（`MODE_TABS` の行、機能 `va
 設計書 §13 が正本。先に知っておくこと：
 
 - カム角の直接指令は、この車でまだ通していない。
-- 記録の周期 2.35 Hz は実測。`LIVE_VANOS_SWEEP_PROTOCOL.md` の「約 3.0 Hz」より遅い。
+- 記録の周期 2.35 Hz は実測（ブロック 3・19・35）。`LIVE_VANOS_SWEEP_PROTOCOL.md` の「約 3.0 Hz」より遅い。M1 の VANOS の記録の形は 2.86 Hz の見込み（計算値）。
 - 見積もりの大きさは信用できない所がある（1400〜2200 rpm、クロスパイプがあるときの排気の波）。向きと順番の手がかりとして使い、車で確かめた範囲だけ大きさを信じる。
 - `rf_korr` がいまの車の BIN で効いているかは、文書と運営者の話が食い違っている。BIN から読む。
 - 同じ設定を繰り返したときの走行どうしのばらつき。成績表の判定の幅はこれで決める（設計書 §9、M2）。
