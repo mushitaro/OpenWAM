@@ -91,7 +91,7 @@ TUNER のコードは手元の `feat/develop` にある（ブランチ `claude/v
 - **車（運営者が居るとき）。** アイドルの四つの確認（設計書 §3.5）→ 部分負荷の 1 設定。最初に分かるのは、三段の止め方のどれが効くか。
 - **M2 の車の分。** 純正の角度の全開を同じギア・同じ区間で 3 本以上。§9 の 2u と「半分」を決め直す。
 - **M3 の残り。** 中継のブランチ `claude/vanos-m3` の push とデプロイ（運営者が決める）、声で通して確かめる、CO-WORK のノート。
-- **ACW のデプロイと送信（運営者が決める）。** 項目 `estimate` を知らない端末はノートの取り込みで止まるので、TUNER の ACW 版をデプロイしてから `python Source/LightVE/estimate/vanos_estimate.py send vanos_estimate_v3_20261218`。その前に `claude/vanos-session-estimate` を `feat/develop` に入れる。
+- **済み（2026-12-18、運営者の OK）。** `claude/vanos-session-estimate` を `feat/develop` に入れ、`preview` に公開し、ACW 版（`e8e98d6`）をデプロイした。第 3 版を #984 のノートに送った（項目 `6e5bdeb9…`）。項目 `estimate` を知らない古い端末はノートの取り込みで止まるので、新しい種類の項目を足すときは、いつもデプロイが先。
 - **新しい見積もりの作り方。** `OpenWAM-data/active/vanos_estimate_v<n>_<日付>/tuner.json` に `"session": "<番号>"` を書き、`vanos_estimate.py build <フォルダ> --run-missing 8`、`check`、`send`（設計書 §4.3 の「0.10」）。
 - **M4。** 途中の段の見積もり 520 点（第 2 版）と、計算し直しのループ。
 - **手順 3 の自動化。** 書いたあとの VE の走行の補正後 `kf_rf_soll` ÷「試験の前」を成績表に入れる道（いまは手順 1 の段の比だけ）。
