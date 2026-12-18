@@ -83,6 +83,7 @@ TUNER のコードは手元の `feat/develop` にある（ブランチ `claude/v
 | 1 CAM TEST（M5） | DS2 のカム角の指令と診断の終わり、計画の門、ランプ、到達と「戻った」、止める条件、三段の止め方、アイドルの確認 ①〜④、段ごとの空気の比 | `lib/dme-link/ds2.ts`、`lib/vanos/camCommand.ts`・`camController.ts`・`stepResult.ts`、`hooks/useCamTest.ts`、`VanosCamTest.tsx` | `verify:vanos-cam` |
 | 2 CHANGE（M6） | マニフェストの VANOS の行、書く前の照合、「試験の前」「一つ前」 | `lib/vanos/change.ts`、`buildImage.ts` の `buildImageReport`、`composeVeGrid.ts` の種、`hooks/useVanosChange.ts`、`VanosChange.tsx`、`page.tsx` の書き込みの道 | `verify:vanos-change` |
 | 3 RESULT（M6） | 改善量の差と 2u の判定、一文のまとめ | `lib/vanos/score.ts`、`VanosResult.tsx` | `verify:vanos-score` |
+| 計算の案 | 軸を変える案などを見るだけで出し、その手順 1 の試験を計画の欄へ入れる（`vanos-study/1`） | `lib/vanos/study.ts`、`VanosStudy.tsx` | `verify:vanos-study` |
 | 声（M3） | タブの側 `tuner_vanos_*`。中継の側 `mapping_vanos_*` と topic `vanos` は `matrix-tsunagi` の手元のブランチ `claude/vanos-m3`（push・デプロイは運営者が決める） | `lib/bridge/vanosTools.ts`、`lib/vanos/excluded.ts` | `verify:vanos-bridge` |
 
 残り：
