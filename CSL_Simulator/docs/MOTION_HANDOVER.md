@@ -83,7 +83,7 @@ TUNER のコードは手元の `feat/develop` にある（ブランチ `claude/v
 | 1 CAM TEST（M5） | DS2 のカム角の指令と診断の終わり、計画の門、ランプ、到達と「戻った」、止める条件、三段の止め方、アイドルの確認 ①〜④、段ごとの空気の比 | `lib/dme-link/ds2.ts`、`lib/vanos/camCommand.ts`・`camController.ts`・`stepResult.ts`、`hooks/useCamTest.ts`、`VanosCamTest.tsx` | `verify:vanos-cam` |
 | 2 CHANGE（M6） | マニフェストの VANOS の行、書く前の照合、「試験の前」「一つ前」 | `lib/vanos/change.ts`、`buildImage.ts` の `buildImageReport`、`composeVeGrid.ts` の種、`hooks/useVanosChange.ts`、`VanosChange.tsx`、`page.tsx` の書き込みの道 | `verify:vanos-change` |
 | 3 RESULT（M6） | 改善量の差と 2u の判定、一文のまとめ | `lib/vanos/score.ts`、`VanosResult.tsx` | `verify:vanos-score` |
-| 計算の案 | 軸を変える案などを見るだけで出し、その手順 1 の試験を計画の欄へ入れる（`vanos-study/1`） | `lib/vanos/study.ts`、`VanosStudy.tsx` | `verify:vanos-study` |
+| 見積もりの仕組み | 見積もりはセッションの BIN から作り、そのセッションの実験ノートに届く（項目 `estimate`）。VANOS タブはノートから読み、ファイルは選ばない。確定したセッションなら NEXT で子を作って付ける。BIN が無ければ READ を出す。軸を変える案は見るだけで、その手順 1 の試験を計画の欄へ入れる（第 2 版。`vanos-study/1` は第 2 版に置き換えた）。TUNER の手元のブランチ `claude/vanos-session-estimate`（`feat/develop` から） | `lib/vanos/estimateV2.ts`・`notebookEstimate.ts`、`lib/notebook/rules.ts`、`scripts/notebook.mjs`（`pull` が `car.bin` を書く、`estimate`）、`VanosPanel.tsx`・`VanosStudy.tsx`、`page.tsx` | `verify:vanos-study`、`verify:notebook` |
 | 声（M3） | タブの側 `tuner_vanos_*`。中継の側 `mapping_vanos_*` と topic `vanos` は `matrix-tsunagi` の手元のブランチ `claude/vanos-m3`（push・デプロイは運営者が決める） | `lib/bridge/vanosTools.ts`、`lib/vanos/excluded.ts` | `verify:vanos-bridge` |
 
 残り：
@@ -91,6 +91,8 @@ TUNER のコードは手元の `feat/develop` にある（ブランチ `claude/v
 - **車（運営者が居るとき）。** アイドルの四つの確認（設計書 §3.5）→ 部分負荷の 1 設定。最初に分かるのは、三段の止め方のどれが効くか。
 - **M2 の車の分。** 純正の角度の全開を同じギア・同じ区間で 3 本以上。§9 の 2u と「半分」を決め直す。
 - **M3 の残り。** 中継のブランチ `claude/vanos-m3` の push とデプロイ（運営者が決める）、声で通して確かめる、CO-WORK のノート。
+- **ACW のデプロイと送信（運営者が決める）。** 項目 `estimate` を知らない端末はノートの取り込みで止まるので、TUNER の ACW 版をデプロイしてから `python Source/LightVE/estimate/vanos_estimate.py send vanos_estimate_v3_20261218`。その前に `claude/vanos-session-estimate` を `feat/develop` に入れる。
+- **新しい見積もりの作り方。** `OpenWAM-data/active/vanos_estimate_v<n>_<日付>/tuner.json` に `"session": "<番号>"` を書き、`vanos_estimate.py build <フォルダ> --run-missing 8`、`check`、`send`（設計書 §4.3 の「0.10」）。
 - **M4。** 途中の段の見積もり 520 点（第 2 版）と、計算し直しのループ。
 - **手順 3 の自動化。** 書いたあとの VE の走行の補正後 `kf_rf_soll` ÷「試験の前」を成績表に入れる道（いまは手順 1 の段の比だけ）。
 - **画面をブラウザで確かめる。** 開発版の免責の同意を運営者が押せば、Claude が開いて確かめられる。
