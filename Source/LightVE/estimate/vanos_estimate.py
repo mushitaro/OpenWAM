@@ -2,16 +2,26 @@
 
 Motion design §4.3. One way for every calculation to reach the car:
 
+An estimate is computed from a TUNER session's BIN, never from a BIN on the desk (operator,
+2026-12-18): the request names the session, and the car image comes out of the SYNC store.
+
   1. Make a folder  OpenWAM-data/active/vanos_estimate_v<N>_<yyyymmdd>/  and put a request in it,
-     tuner.json (format below). N is the next version: `python vanos_estimate.py next` prints it.
+     tuner.json (format below), naming the session ("session": "984"). N is the next version:
+     `python vanos_estimate.py next` prints it.
   2. python Source/LightVE/estimate/vanos_estimate.py build vanos_estimate_v<N>_<yyyymmdd> [--run-missing JOBS]
-     Reads the request, takes every number from light_ve runs named by their arguments, and writes
+     Pulls the session once into session/ (TUNER `npm run notebook -- pull`: car.bin is the session's
+     CAR IMAGE, vanos-target.json says which session the estimate belongs to). Computes the car's
+     angles from car.bin, takes every number from light_ve runs named by their arguments, and writes
      estimate.json, estimate.json.sha256, runs.jsonl (only runs it made itself) and REPORT.md into
      the folder. A number the runs do not have is written as null and its run is listed in
      missing_runs; with --run-missing it runs them first with the kernel the request names, after
-     checking that kernel's sha256 and that it reproduces one cached run exactly.
-  3. TUNER, with the OpenWAM-data folder linked once in its VANOS tab, lists every version and loads
-     the newest one whose tables are the loaded BIN's. Nobody picks a file.
+     checking that kernel's sha256 and that it reproduces one cached run exactly. A session with no
+     BIN is refused: TUNER makes a session without one and reads the BIN off the car first.
+  3. python vanos_estimate.py send vanos_estimate_v<N>_<yyyymmdd>
+     Adds the file to the session's notebook in the store (TUNER `npm run notebook -- estimate`).
+     The session's state decides where: a draft takes it; a finished session's draft NEXT child on
+     its car image takes it; otherwise the finished session takes it and the tab makes that child.
+     The device takes it in when it next opens or syncs the session. Nobody picks a file.
   4. python vanos_estimate.py check  rebuilds every version from its request and sources and fails
      on any drift: a source or request whose bytes changed, a version chain that does not link, a
      rebuild that does not give the same numbers, a schema that no longer validates.
@@ -23,6 +33,7 @@ tuner.json
 ----------
 {
   "title": "...", "asked": "the operator's words, with the date",
+  "session": "984",                  # the TUNER session whose car image the estimate is computed from
   "maps": {                          # the proposal, per cam
     "intake":  {"file": "active/<folder>/<file>.json", "key": "<key>"}    # a whole 16x16 map {x_axis,y_axis,values}
              | {"car_plus_cells": {"file": "...", "key": "intake"}}         # the car's map with cells {row: {rpm: angle}}
@@ -56,12 +67,13 @@ CODE = ["CSL_Simulator/backend/app/calibration_maps.py", "Source/LightVE/sweep.p
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.join(CODE_REPO, "Source", "LightVE"))
 sys.path.insert(0, os.path.join(CODE_REPO, "CSL_Simulator", "backend"))
-from app.calibration_maps import load_maps, vanos_target  # noqa: E402  (read only)
+from app.calibration_maps import extract_vanos, vanos_target  # noqa: E402  (read only)
 from sweep import ro_factor, icv_area  # noqa: E402  (read only)
 
 ROOT = os.environ.get("OPENWAM_DATA_ROOT", "C:/Users/kazuh/OpenWAM-data").replace("\\", "/")
 ACTIVE = ROOT + "/active"
 APP = ACTIVE + "/app_data"
+TUNER = os.environ.get("TUNER_REPO", "C:/Users/kazuh/E46M3CSL_TuningTool").replace("\\", "/")
 SCHEMA = os.path.join(HERE, "vanos_estimate.v2.schema.json")
 FOLDER_RE = re.compile(r"^vanos_estimate_v(\d+)_(\d{8})$")
 LAYOUT = {"KF_EVAN1_SOLL": (0x18D0, 0x18F0, 0x1910, 256), "KF_AVAN1_SOLL": (0x1BF6, 0x1C16, 0x1C36, 256)}
@@ -93,9 +105,37 @@ def versions():
 
 # ── maps ────────────────────────────────────────────────────────────────────────────────────────
 
-def car_maps():
-    m = load_maps(APP)
+def car_maps(image):
+    m = extract_vanos(image)
     return {"intake": m["kf_evan1_soll"], "exhaust": m["kf_avan1_soll"]}
+
+
+def npm_notebook(*args):
+    """TUNER's desk tool, through its own Cloudflare login (it reads and adds to the SYNC store)."""
+    o = subprocess.run(["npm.cmd" if os.name == "nt" else "npm", "run", "-s", "notebook", "--", *args], cwd=TUNER,
+                       capture_output=True, text=True, encoding="utf-8", errors="replace")
+    if o.returncode != 0:
+        raise SystemExit("TUNER notebook " + " ".join(args[:2]) + " failed:\n" + (o.stderr or o.stdout)[-1500:])
+    return o.stdout
+
+
+def session_car(req, folder, rebuilding):
+    """The session's car image and where its estimate belongs, pulled once into session/ and read from
+    there ever after, so a rebuild sees the bytes the version was computed on."""
+    d = folder + "/session"
+    if not os.path.exists(d + "/vanos-target.json"):
+        if rebuilding:
+            raise SystemExit(f"{d} is missing; the version cannot be rebuilt")
+        npm_notebook("pull", str(req["session"]), "--out", d)
+    target = json.load(open(d + "/vanos-target.json", encoding="utf-8"))
+    if target["car"] is None:
+        raise SystemExit(f"session #{target['session']['seq']} has no BIN. {target['why']}")
+    if target["car"]["source"] == "flash-guess":
+        raise SystemExit(f"session #{target['session']['seq']}: its car image is a guess (no stored car image and no flash matches); read the BIN off the car first")
+    image = open(d + "/car.bin", "rb").read()
+    if sha(image) != target["car"]["sha256"] or len(image) != 65536:
+        raise SystemExit(f"{d}/car.bin is not the car image vanos-target.json names")
+    return d, image, target
 
 
 def plain(t):
@@ -296,13 +336,17 @@ def build(name, made=None, run_jobs=None, quiet=False):
         raise SystemExit("no earlier version on this PC; v2 and on link to the one before")
     pv, pp = earlier[-1]
 
-    image = open(APP + "/uploaded_mss54.bin", "rb").read()
-    car = car_maps()
-    for cam, nm in (("intake", "KF_EVAN1_SOLL"), ("exhaust", "KF_AVAN1_SOLL")):
-        raw = image[LAYOUT[nm][2]:LAYOUT[nm][2] + 256]
-        disp = [70 + v if cam == "intake" else 128 - v for v in struct.unpack("256b", raw)]
-        if disp != [v for r in car[cam]["values"] for v in r]:
-            raise SystemExit(f"{nm} in uploaded_mss54.bin is not the map calibration_maps reads")
+    if "session" in req:
+        sdir, image, target = session_car(req, folder, rebuilding=made is not None)
+        image_path, session_files = sdir + "/car.bin", [sdir + "/car.bin", sdir + "/vanos-target.json"]
+    elif made is not None:
+        # Version 2 came before the rule that an estimate is computed from a session's BIN. It is
+        # rebuilt as it was made, from the desk's BIN; nothing new is built this way.
+        image_path, target, session_files = APP + "/uploaded_mss54.bin", None, []
+        image = open(image_path, "rb").read()
+    else:
+        raise SystemExit('the request must name the TUNER session the estimate is computed from ("session": "984")')
+    car = car_maps(image)
 
     used = set()
     maps = {cam: resolve_map(req["maps"][cam], cam, car, used) for cam in CAMS}
@@ -393,7 +437,7 @@ def build(name, made=None, run_jobs=None, quiet=False):
 
     prev_bytes = open(pp, "rb").read()
     ex_path = os.path.abspath(__file__)
-    sources = sorted({rel(f) for f in run_files + sorted(used)} | ({rel(own)} if os.path.exists(own) else set()))
+    sources = sorted({rel(f) for f in run_files + sorted(used) + session_files} | ({rel(own)} if os.path.exists(own) else set()))
     data = {
         "schema": "vanos-estimate/2",
         "identity": {
@@ -406,10 +450,14 @@ def build(name, made=None, run_jobs=None, quiet=False):
             "exporter": {"file": os.path.relpath(ex_path, REPO).replace("\\", "/"), "sha256": fsha(ex_path)},
             "code": [{"file": f, "sha256": fsha(CODE_REPO + "/" + f)} for f in CODE],
             "kernel": req["kernel"], "settings": req["settings"], "common_args": req["common_args"],
+            **({"session": {"id": target["session"]["id"], "seq": target["session"]["seq"], "label": target["session"]["label"],
+                            "status": target["session"]["status"], "car_image_sha256": target["car"]["sha256"],
+                            "car_image_source": target["car"]["source"], "attach": target["attach"],
+                            "to": {"id": target["to"]["id"], "seq": target["to"]["seq"]}, "why": target["why"]}} if target else {}),
         },
         "writable": False,
         "not_writable_because": why,
-        "base": {"vanos_source": {"file": rel(APP + "/uploaded_mss54.bin"), "sha256": sha(image)},
+        "base": {"vanos_source": {"file": rel(image_path), "sha256": sha(image)},
                  "tables": {nm: table_bytes(image, nm) for nm in LAYOUT}},
         "maps": {cam: {"car": plain(car[cam]), "car_on_proposal_axis": on_axis(plain(car[cam]), maps[cam]["x_axis"]), "proposal": maps[cam], "axis_removed": axes[cam][0], "axis_added": axes[cam][1]} for cam in CAMS},
         "compare": cmp,
@@ -444,6 +492,8 @@ def write(folder, data):
              f"- 頼まれたこと: {I['asked']}",
              f"- 作ったもの: `estimate.json`（sha256 {sha(body)}）。`Source/LightVE/estimate/vanos_estimate.py build` が `tuner.json` から作った。手で書いた数字は無い。",
              f"- 前の版: 第 {I['previous']['version']} 版 `{I['previous']['file']}`（sha256 {I['previous']['sha256'][:16]}）",
+             (f"- 元にした BIN: TUNER のセッション #{I['session']['seq']} の車の BIN（sha256 {I['session']['car_image_sha256'][:16]}、`session/car.bin`）。付く先: #{I['session']['to']['seq']}。{I['session']['why']}"
+              if "session" in I else "- 元にした BIN: 机の `app_data/uploaded_mss54.bin`（セッションから作る決まりの前の版）"),
              f"- 書けるか: {'はい' if data['writable'] else 'いいえ。' + data['not_writable_because']}",
              f"- 足りない計算: {len(data['missing_runs'])} 本" + ("（`missing_runs`。`build --run-missing` で回せる）" if data["missing_runs"] else ""),
              "- 元のデータ（読んだだけ）:"]
@@ -517,13 +567,19 @@ def check():
 
 def main():
     a = sys.argv[1:]
-    if not a or a[0] not in ("build", "check", "next"):
+    if not a or a[0] not in ("build", "check", "next", "send"):
         raise SystemExit(__doc__)
     if a[0] == "next":
         vs = versions()
         print((vs[-1][0] if vs else 0) + 1)
     elif a[0] == "check":
         check()
+    elif a[0] == "send":
+        p = ACTIVE + "/" + a[1] + "/estimate.json"
+        d = json.load(open(p, encoding="utf-8"))
+        if "session" not in d["identity"]:
+            raise SystemExit("this version was not computed from a session; there is no session to send it to")
+        print(npm_notebook("estimate", d["identity"]["session"]["id"], p, *(["--dry"] if "--dry" in a else [])))
     else:
         jobs = int(a[a.index("--run-missing") + 1]) if "--run-missing" in a else None
         folder, data = build(a[1], run_jobs=jobs)
