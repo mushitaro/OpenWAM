@@ -68,7 +68,7 @@ D0〜D8 は全部決まった。中身と理由は設計書 §2・§12。
 | D5 | 記録の送り先 | TUNER の SYNC。`vanos-collector` は新しい記録を受けない形にする（消さない） |
 | D6 | 誰が使えるか | 最初から全部を誰でも（ACW）。安全はアプリのコードと試験で守る |
 | D7 | PC の計算を誰が起こすか | 運営者が PC のセッションに頼む |
-| D8 | 見積もりファイルを持たない車をどうするか | 無くても小さい幅で探す |
+| D8 | シミュレーションのファイルを持たない車をどうするか | 無くても小さい幅で探す |
 
 訊くときは、一度に一つ、材料と一緒に、問いを最後の段落に一つだけ置く。
 
@@ -78,12 +78,12 @@ TUNER のコードは手元の `feat/develop` にある（ブランチ `claude/v
 
 | 手順 | できたもの | どこ（TUNER） | 試験 |
 |---|---|---|---|
-| 殻（M1） | 機能 `vanos`、記録の形 `VANOS`、VANOS のタブ、見積もりファイルの読み取り | `features.ts`、`logProfile.ts`、`VanosPanel.tsx`、`lib/vanos/estimate.ts` | `verify:vanos` |
+| 殻（M1） | 機能 `vanos`、記録の形 `VANOS`、VANOS のタブ、シミュレーションのファイルの読み取り | `features.ts`、`logProfile.ts`、`VanosPanel.tsx`、`lib/vanos/estimate.ts` | `verify:vanos` |
 | 0 BASELINE（M2） | セルごとの 3 段の数、走行を除く・戻す、今回できる検証の一覧 | `lib/vanos/baseline.ts`・`checks.ts`、`lib/motion/drivenRegion.ts`、`VanosBaseline.tsx` | `verify:vanos-baseline` |
 | 1 CAM TEST（M5） | DS2 のカム角の指令と診断の終わり、計画の門、ランプ、到達と「戻った」、止める条件、三段の止め方、アイドルの確認 ①〜④、段ごとの空気の比 | `lib/dme-link/ds2.ts`、`lib/vanos/camCommand.ts`・`camController.ts`・`stepResult.ts`、`hooks/useCamTest.ts`、`VanosCamTest.tsx` | `verify:vanos-cam` |
 | 2 CHANGE（M6） | マニフェストの VANOS の行、書く前の照合、「試験の前」「一つ前」 | `lib/vanos/change.ts`、`buildImage.ts` の `buildImageReport`、`composeVeGrid.ts` の種、`hooks/useVanosChange.ts`、`VanosChange.tsx`、`page.tsx` の書き込みの道 | `verify:vanos-change` |
 | 3 RESULT（M6） | 改善量の差と 2u の判定、一文のまとめ | `lib/vanos/score.ts`、`VanosResult.tsx` | `verify:vanos-score` |
-| 見積もりの仕組み | 見積もりはセッションの BIN から作り、そのセッションの実験ノートに届く（項目 `estimate`）。VANOS タブはノートから読み、ファイルは選ばない。確定したセッションなら NEXT で子を作って付ける。BIN が無ければ READ を出す。軸を変える案は見るだけで、その手順 1 の試験を計画の欄へ入れる（第 2 版。`vanos-study/1` は第 2 版に置き換えた）。TUNER の手元のブランチ `claude/vanos-session-estimate`（`feat/develop` から） | `lib/vanos/estimateV2.ts`・`notebookEstimate.ts`、`lib/notebook/rules.ts`、`scripts/notebook.mjs`（`pull` が `car.bin` を書く、`estimate`）、`VanosPanel.tsx`・`VanosStudy.tsx`、`page.tsx` | `verify:vanos-study`、`verify:notebook` |
+| シミュレーションの仕組み | シミュレーションはセッションの BIN から作り、そのセッションの実験ノートに届く（項目 `estimate`）。VANOS タブはノートから読み、ファイルは選ばない。確定したセッションなら NEXT で子を作って付ける。BIN が無ければ READ を出す。軸を変える案は見るだけで、その手順 1 の試験を計画の欄へ入れる（第 2 版。`vanos-study/1` は第 2 版に置き換えた）。TUNER の手元のブランチ `claude/vanos-session-estimate`（`feat/develop` から） | `lib/vanos/estimateV2.ts`・`notebookEstimate.ts`、`lib/notebook/rules.ts`、`scripts/notebook.mjs`（`pull` が `car.bin` を書く、`estimate`）、`VanosPanel.tsx`・`VanosStudy.tsx`、`page.tsx` | `verify:vanos-study`、`verify:notebook` |
 | 声（M3） | タブの側 `tuner_vanos_*`。中継の側 `mapping_vanos_*` と topic `vanos` は `matrix-tsunagi` の手元のブランチ `claude/vanos-m3`（push・デプロイは運営者が決める） | `lib/bridge/vanosTools.ts`、`lib/vanos/excluded.ts` | `verify:vanos-bridge` |
 
 残り：
@@ -92,8 +92,8 @@ TUNER のコードは手元の `feat/develop` にある（ブランチ `claude/v
 - **M2 の車の分。** 純正の角度の全開を同じギア・同じ区間で 3 本以上。§9 の 2u と「半分」を決め直す。
 - **M3 の残り。** 中継のブランチ `claude/vanos-m3` の push とデプロイ（運営者が決める）、声で通して確かめる、CO-WORK のノート。
 - **済み（2026-12-18、運営者の OK）。** `claude/vanos-session-estimate` を `feat/develop` に入れ、`preview` に公開し、ACW 版（`e8e98d6`）をデプロイした。第 3 版を #984 のノートに送った（項目 `6e5bdeb9…`）。項目 `estimate` を知らない古い端末はノートの取り込みで止まるので、新しい種類の項目を足すときは、いつもデプロイが先。
-- **新しい見積もりの作り方。** `OpenWAM-data/active/vanos_estimate_v<n>_<日付>/tuner.json` に `"session": "<番号>"` を書き、`vanos_estimate.py build <フォルダ> --run-missing 8`、`check`、`send`（設計書 §4.3 の「0.10」）。
-- **M4。** 途中の段の見積もり 520 点（第 2 版）と、計算し直しのループ。
+- **新しいシミュレーションの作り方。** `OpenWAM-data/active/vanos_estimate_v<n>_<日付>/tuner.json` に `"session": "<番号>"` を書き、`vanos_estimate.py build <フォルダ> --run-missing 8`、`check`、`send`（設計書 §4.3 の「0.10」）。
+- **M4。** 途中の段のシミュレーション 520 点（第 2 版）と、計算し直しのループ。
 - **手順 3 の自動化。** 書いたあとの VE の走行の補正後 `kf_rf_soll` ÷「試験の前」を成績表に入れる道（いまは手順 1 の段の比だけ）。
 - **画面をブラウザで確かめる。** 開発版の免責の同意を運営者が押せば、Claude が開いて確かめられる。
 - MOTION（シミュレーター）の車の画面を外す（D3）。
@@ -104,7 +104,7 @@ TUNER のコードは手元の `feat/develop` にある（ブランチ `claude/v
 
 - カム角の直接指令は、この車でまだ通していない。
 - 記録の周期 2.35 Hz は実測（ブロック 3・19・35）。`LIVE_VANOS_SWEEP_PROTOCOL.md` の「約 3.0 Hz」より遅い。M1 の VANOS の記録の形は 2.86 Hz の見込み（計算値）。
-- 見積もりの大きさは信用できない所がある（1400〜2200 rpm、クロスパイプがあるときの排気の波）。向きと順番の手がかりとして使い、車で確かめた範囲だけ大きさを信じる。
+- シミュレーションの大きさは信用できない所がある（1400〜2200 rpm、クロスパイプがあるときの排気の波）。向きと順番の手がかりとして使い、車で確かめた範囲だけ大きさを信じる。
 - `rf_korr` がいまの車の BIN で効いているかは、文書と運営者の話が食い違っている。BIN から読む。
 - 同じ設定を繰り返したときの走行どうしのばらつき。成績表の判定の幅はこれで決める（設計書 §9、M2）。
 - 移植元のカム角の指令には、到達の判定と止め方に直す所がある（レビュー Q07・Q08）。そのまま写さない。

@@ -433,7 +433,7 @@ def build(name, made=None, run_jobs=None, quiet=False):
                + "、".join(f"{', '.join(map(str, axes[c][0]))} rpm を外し {', '.join(map(str, axes[c][1]))} rpm を入れる" for c in moved)
                + "）。TUNER が書けるのは、車のいまの軸の上の値だけ。軸を書き換える機能はまだ無く、軸を書き換えた BIN を DME が正しく補間するかも確かめていない。")
     else:
-        why = "この版は書く案（充填のセルごとの見積もり）を持たない。書くのは、手順 1 で測った結果から CHANGE が組む。"
+        why = "この版は書く案（充填のセルごとのシミュレーション）を持たない。書くのは、手順 1 で測った結果から CHANGE が組む。"
 
     prev_bytes = open(pp, "rb").read()
     ex_path = os.path.abspath(__file__)
@@ -488,7 +488,7 @@ def write(folder, data):
     open(out, "wb").write(body)
     open(out + ".sha256", "w").write(sha(body) + "  estimate.json\n")
     I = data["identity"]
-    lines = [f"# VANOS の見積もり 第 {I['version']} 版：{I['title']}", "",
+    lines = [f"# VANOS のシミュレーション 第 {I['version']} 版：{I['title']}", "",
              f"- 頼まれたこと: {I['asked']}",
              f"- 作ったもの: `estimate.json`（sha256 {sha(body)}）。`Source/LightVE/estimate/vanos_estimate.py build` が `tuner.json` から作った。手で書いた数字は無い。",
              f"- 前の版: 第 {I['previous']['version']} 版 `{I['previous']['file']}`（sha256 {I['previous']['sha256'][:16]}）",

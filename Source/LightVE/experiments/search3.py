@@ -58,7 +58,7 @@ with open(os.path.join(folder, "REPORT.md"), "w", encoding="utf-8", newline="\n"
             "- 目的: VANOSマップの15・20・25・30%行で、吸気の3100・4000rpm、排気の3100・3800rpmのセルを総当たりし、3100〜4600rpmのどこでも捕捉新気が純正のマップ以下にならない値を探す。\n"
             f"- 担当: Claude（Cowork）  実行ID: {datetime.datetime.now().strftime('%Y%m%dT%H%M%S')}\n"
             "- 入力: 総当たりの結果 light_ve_cam_grid_ro30_25_20_15_*・light_ve_cam_grid_mid_ro30_25_20_15_*（設定D、4行）と light_ve_cam_grid_ro30_15_*・light_ve_cam_grid_mid_ro30_15_*（設定C、30%と15%の2行）。\n"
-            "- 方法: 各回転数の35組の表を2つの角度で直線補間した見積もり。直接回した値ではない。25%行と20%行は設定Dだけ。候補は check_map.py で直接回して確かめる。\n"
+            "- 方法: 各回転数の35組の表を2つの角度で直線補間したシミュレーション。直接回した値ではない。25%行と20%行は設定Dだけ。候補は check_map.py で直接回して確かめる。\n"
             "- 比は捕捉新気の「変更後 ÷ 純正」。吸気5000rpmと排気4600rpmのセルは純正のまま。\n\n"
             "```\n" + text + "\n```\n\n## 作り方（この1回のための手順。リポジトリには置いていない）\n\n```python\n" + open(__file__, encoding="utf-8").read() + "```\n")
 print("written:", folder)

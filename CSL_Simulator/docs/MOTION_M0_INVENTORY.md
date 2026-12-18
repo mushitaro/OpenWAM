@@ -82,8 +82,8 @@
 | 束ねる（サブモジュール、固定したコミット） | TUNER の `lib/`（`binary-engine`、`checksum`、`dme-link`、`ve-calculator`、`log-engine`、`calibration`、`db`）と hook | Matrix と同じ。固定したコミットの記録と、組み立ての順を golden の hash で縛る検査 |
 | 束ねる | MONITORING の `@tsunagi/monitoring-engine`（表・止まる理由・能力の答え） | 同上 |
 | 写しのまま残す（今あるもの） | `CSL_Simulator/frontend` の `lib/checksum`・`dme-link` の 4 ファイルと 11 ブロック | `check-ported.mjs`。束ねる形に移ったら消す |
-| Motion が持つ | カム角の指令・ランプ・到達の判定（`lib/sweep`、`ds2.ts` の `setVanosTarget`）、見積もりファイル、走れた領域と走り方の傾向、成績表 | Motion の試験 |
-| TUNER の側を変える（どの D0 でも） | 手順 2 で `kf_rf_soll` に見積もりの比を入れる道（F3）。VANOS を書いたら学習値の扱いを確かめる行 | TUNER の PR。運営者の承認 |
+| Motion が持つ | カム角の指令・ランプ・到達の判定（`lib/sweep`、`ds2.ts` の `setVanosTarget`）、シミュレーションのファイル、走れた領域と走り方の傾向、成績表 | Motion の試験 |
+| TUNER の側を変える（どの D0 でも） | 手順 2 で `kf_rf_soll` にシミュレーションの比を入れる道（F3）。VANOS を書いたら学習値の扱いを確かめる行 | TUNER の PR。運営者の承認 |
 
 ## 6. まだ確かめていないこと
 
