@@ -1,5 +1,10 @@
 # vanos-sweep-collector
 
+> **2026-12-18 から読むだけ（運営者、Motion 設計書 D5）。** VANOS の記録は TUNER のセッションに入り、
+> TUNER の SYNC（持ち主だけ）で送る。この Worker は新しい記録を受けず（POST は 410）、いまの記録を
+> 消さない（DELETE も 410）。送信の鍵が公開のバンドルに入っていたので、受け付けたままだと誰でも記録を
+> 足したり消したりできた。GET（一覧と 1 本）は、PC から過去の記録を取り出すために残す。
+
 Stage-121 ライブ VANOS 掃引ログの収集器。**Tuner (`mss54hp-tuner-preview` / `RUNS_DB`) とは
 完全に別のデプロイ・別の D1**（オーナー指示 2026-08-20）。Worker + D1 のみの純 API。
 
@@ -25,18 +30,18 @@ npm run deploy
 
 | Method | Path | 内容 |
 |---|---|---|
-| POST | `/sweeps` | 掃引 1 本を ingest（`id` で冪等 upsert）。`samples_gz_b64` = gzip(JSON配列) の base64 |
+| POST | `/sweeps` | **410**（2026-12-18 から新しい記録を受けない）。前は掃引 1 本の ingest |
 | GET | `/sweeps?limit=N` | 一覧（新しい順） |
 | GET | `/sweeps/:id` | 1 本（JSON、samples 展開込み） |
 | GET | `/sweeps/:id?format=csv` | `analyze_vanos_sweep.py` が読むワイド CSV |
-| DELETE | `/sweeps/:id` | 削除 |
+| DELETE | `/sweeps/:id` | **410**（記録は消さない） |
 
 CSV 列: `t_ms,rpm,evan1_ist,evan1_soll,avan1_ist,avan1_soll,la_f_regler1,la_f_regler2,ml,rf,psau_local,tz1..tz6,tabg,pedal,wdk1,cmd_intake,cmd_exhaust`
 
-## ロガー側組込み（オーナー）
+## ロガー側組込み（終わった）
 
-`client-snippet.ts` の `uploadSweep()` を掃引レコーディング終了フックに組み込む。
-接続先 URL とトークンは本 Worker のもの（Tuner の sync token と共有しない）。
+`client-snippet.ts` と `frontend/lib/sweep/collector.ts` の `uploadSweep()` は、2026-12-18 から 410 を受ける。
+MOTION（シミュレーター）の車の画面は TUNER の VANOS タブができたら外す（設計書 D3）。
 
 ## 回収・分析（Claude / ローカル）
 

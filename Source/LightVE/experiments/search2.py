@@ -63,7 +63,7 @@ with open(os.path.join(folder, "REPORT.md"), "w", encoding="utf-8", newline="\n"
             "- 目的: 吸気 KF_EVAN1_SOLL の3100・4000rpm、排気 KF_AVAN1_SOLL の3100・3800rpmのセル（85%行）を総当たりし、3100〜4600rpmのどこでも捕捉新気が純正のマップ以下にならない値を探す（運営者の指示）。\n"
             f"- 担当: Claude（Cowork）  実行ID: {datetime.datetime.now().strftime('%Y%m%dT%H%M%S')}\n"
             "- 入力: 総当たりの結果 light_ve_cam_grid_{hi_open,wot,mid,mid100}_*（全開、3100〜4000rpmを100rpm刻みと4600rpm、設定DとC）。吸気2900rpmは105、排気3000rpmは125（変更案の値）、吸気5000rpmと排気4600rpmは純正。\n"
-            "- 方法: 各回転数の35組の表を2つの角度で直線補間した見積もり。直接回した値ではない。ここで出た候補は check_map.py で直接回して確かめる（light_ve_map_check_*）。\n"
+            "- 方法: 各回転数の35組の表を2つの角度で直線補間したシミュレーション。直接回した値ではない。ここで出た候補は check_map.py で直接回して確かめる（light_ve_map_check_*）。\n"
             "- 比は捕捉新気の「変更後 ÷ 純正」。設定の定義は Source/LightVE/README.md。\n\n"
             "```\n" + text + "\n```\n\n## 作り方（この1回のための手順。リポジトリには置いていない）\n\n```python\n" + open(__file__, encoding="utf-8").read() + "```\n")
 print("\nwritten:", folder)

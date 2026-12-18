@@ -1,0 +1,593 @@
+"""The VANOS estimate, version 2 and on: from a request in OpenWAM-data to the file TUNER's VANOS tab reads.
+
+Motion design §4.3. One way for every calculation to reach the car:
+
+An estimate is computed from a TUNER session's BIN, never from a BIN on the desk (operator,
+2026-12-18): the request names the session, and the car image comes out of the SYNC store.
+
+  1. Make a folder  OpenWAM-data/active/vanos_estimate_v<N>_<yyyymmdd>/  and put a request in it,
+     tuner.json (format below), naming the session ("session": "984"). N is the next version:
+     `python vanos_estimate.py next` prints it.
+  2. python Source/LightVE/estimate/vanos_estimate.py build vanos_estimate_v<N>_<yyyymmdd> [--run-missing JOBS]
+     Pulls the session once into session/ (TUNER `npm run notebook -- pull`: car.bin is the session's
+     CAR IMAGE, vanos-target.json says which session the estimate belongs to). Computes the car's
+     angles from car.bin, takes every number from light_ve runs named by their arguments, and writes
+     estimate.json, estimate.json.sha256, runs.jsonl (only runs it made itself) and REPORT.md into
+     the folder. A number the runs do not have is written as null and its run is listed in
+     missing_runs; with --run-missing it runs them first with the kernel the request names, after
+     checking that kernel's sha256 and that it reproduces one cached run exactly. A session with no
+     BIN is refused: TUNER makes a session without one and reads the BIN off the car first.
+  3. python vanos_estimate.py send vanos_estimate_v<N>_<yyyymmdd>
+     Adds the file to the session's notebook in the store (TUNER `npm run notebook -- estimate`).
+     The session's state decides where: a draft takes it; a finished session's draft NEXT child on
+     its car image takes it; otherwise the finished session takes it and the tab makes that child.
+     The device takes it in when it next opens or syncs the session. Nobody picks a file.
+  4. python vanos_estimate.py check  rebuilds every version from its request and sources and fails
+     on any drift: a source or request whose bytes changed, a version chain that does not link, a
+     rebuild that does not give the same numbers, a schema that no longer validates.
+
+Version 1 (vanos-estimate/1, export_vanos_estimate.py) stays as it was and TUNER still reads it.
+Nothing here writes outside the request's own folder, and nothing is overwritten.
+
+tuner.json
+----------
+{
+  "title": "...", "asked": "the operator's words, with the date",
+  "session": "984",                  # the TUNER session whose car image the estimate is computed from
+  "maps": {                          # the proposal, per cam
+    "intake":  {"file": "active/<folder>/<file>.json", "key": "<key>"}    # a whole 16x16 map {x_axis,y_axis,values}
+             | {"car_plus_cells": {"file": "...", "key": "intake"}}         # the car's map with cells {row: {rpm: angle}}
+             | "car"
+    "exhaust": same
+  },
+  "compare": null | {"label": "...", "intake": <same as maps>, "exhaust": <same>},
+  "runs": ["active/<folder>/runs.jsonl", ...],             # where the numbers come from, read only
+  "settings": {"C2": "<argument tokens>", "D2": "..."},    # how a run says which setting it is
+  "common_args": "<tokens every run must carry>",         # topology, atmosphere, cycles
+  "kernel": {"exe": "/home/.../light_ve_x", "sha256": "..."},   # for --run-missing (WSL)
+  "results": {"rpm": [...], "ro": [...], "reverse_flow": [1.0], "wide_open_reverse_flow": [0.6]},
+  "test": {"what": "...", "hold": "...", "hold_ro_min": 60, "move_max_ro": 20, "reverse_flow": [1.0, 0.6, 0.4],
+           "cells": [{"rpm": 3100, "ro": 100, "cam": "intake", "angles": [85, 100]}]},
+  "limits": ["..."]
+}
+A test cell's steps are generated: the car's angle (reference), each requested angle, the car's
+angle again. The other cam stays at the car's angle. The expected change of a step is the run at
+that angle against the run at the car's angles, per setting and reverse-flow factor.
+"""
+import concurrent.futures as cf
+import datetime, glob, hashlib, json, os, re, struct, subprocess, sys, threading, time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+REPO = os.path.abspath(os.path.join(HERE, "..", "..", ".."))
+# The angle lookup and the derived run arguments come from the checkout the experiments ran in (the
+# experiments' own scripts import the same two files from it). Their sha256 go into every version, and
+# `check` fails when either changes, so a version never silently rests on code that moved.
+CODE_REPO = os.environ.get("OPENWAM_REPO", "C:/Users/kazuh/OpenWAM").replace("\\", "/")
+CODE = ["CSL_Simulator/backend/app/calibration_maps.py", "Source/LightVE/sweep.py"]
+sys.dont_write_bytecode = True
+sys.path.insert(0, os.path.join(CODE_REPO, "Source", "LightVE"))
+sys.path.insert(0, os.path.join(CODE_REPO, "CSL_Simulator", "backend"))
+from app.calibration_maps import extract_vanos, vanos_target  # noqa: E402  (read only)
+from sweep import ro_factor, icv_area  # noqa: E402  (read only)
+
+ROOT = os.environ.get("OPENWAM_DATA_ROOT", "C:/Users/kazuh/OpenWAM-data").replace("\\", "/")
+ACTIVE = ROOT + "/active"
+APP = ACTIVE + "/app_data"
+TUNER = os.environ.get("TUNER_REPO", "C:/Users/kazuh/E46M3CSL_TuningTool").replace("\\", "/")
+SCHEMA = os.path.join(HERE, "vanos_estimate.v2.schema.json")
+FOLDER_RE = re.compile(r"^vanos_estimate_v(\d+)_(\d{8})$")
+LAYOUT = {"KF_EVAN1_SOLL": (0x18D0, 0x18F0, 0x1910, 256), "KF_AVAN1_SOLL": (0x1BF6, 0x1C16, 0x1C36, 256)}
+CAMS = ("intake", "exhaust")
+JA = {"intake": "吸気", "exhaust": "排気"}
+
+sha = lambda b: hashlib.sha256(b).hexdigest()
+fsha = lambda p: sha(open(p, "rb").read())
+
+
+def rel(p):
+    return os.path.relpath(p, ROOT).replace("\\", "/")
+
+
+# ── versions ────────────────────────────────────────────────────────────────────────────────────
+
+def versions():
+    """Every estimate on this PC: [(version, path)], oldest first. v1 lives in its own folder name."""
+    out = []
+    for p in glob.glob(ACTIVE + "/vanos_estimate_v*/estimate.json"):
+        p = p.replace("\\", "/")
+        v = json.load(open(p, encoding="utf-8"))["identity"]["version"]
+        out.append((v, p))
+    out.sort()
+    if len({v for v, _ in out}) != len(out):
+        raise SystemExit("two estimates claim the same version: " + ", ".join(p for _, p in out))
+    return out
+
+
+# ── maps ────────────────────────────────────────────────────────────────────────────────────────
+
+def car_maps(image):
+    m = extract_vanos(image)
+    return {"intake": m["kf_evan1_soll"], "exhaust": m["kf_avan1_soll"]}
+
+
+def npm_notebook(*args):
+    """TUNER's desk tool, through its own Cloudflare login (it reads and adds to the SYNC store)."""
+    o = subprocess.run(["npm.cmd" if os.name == "nt" else "npm", "run", "-s", "notebook", "--", *args], cwd=TUNER,
+                       capture_output=True, text=True, encoding="utf-8", errors="replace")
+    if o.returncode != 0:
+        raise SystemExit("TUNER notebook " + " ".join(args[:2]) + " failed:\n" + (o.stderr or o.stdout)[-1500:])
+    return o.stdout
+
+
+def session_car(req, folder, rebuilding):
+    """The session's car image and where its estimate belongs, pulled once into session/ and read from
+    there ever after, so a rebuild sees the bytes the version was computed on."""
+    d = folder + "/session"
+    if not os.path.exists(d + "/vanos-target.json"):
+        if rebuilding:
+            raise SystemExit(f"{d} is missing; the version cannot be rebuilt")
+        npm_notebook("pull", str(req["session"]), "--out", d)
+    target = json.load(open(d + "/vanos-target.json", encoding="utf-8"))
+    if target["car"] is None:
+        raise SystemExit(f"session #{target['session']['seq']} has no BIN. {target['why']}")
+    if target["car"]["source"] == "flash-guess":
+        raise SystemExit(f"session #{target['session']['seq']}: its car image is a guess (no stored car image and no flash matches); read the BIN off the car first")
+    image = open(d + "/car.bin", "rb").read()
+    if sha(image) != target["car"]["sha256"] or len(image) != 65536:
+        raise SystemExit(f"{d}/car.bin is not the car image vanos-target.json names")
+    return d, image, target
+
+
+def plain(t):
+    return {"x_axis": [int(x) for x in t["x_axis"]], "y_axis": [float(y) for y in t["y_axis"]],
+            "values": [[float(v) for v in r] for r in t["values"]]}
+
+
+def resolve_map(spec, cam, car, used):
+    if spec == "car":
+        return plain(car[cam])
+    if "car_plus_cells" in spec:
+        f = ROOT + "/" + spec["car_plus_cells"]["file"]
+        used.add(f)
+        cells = json.load(open(f, encoding="utf-8"))[spec["car_plus_cells"]["key"]]
+        t = plain(car[cam])
+        for y, row in cells.items():
+            r = min(range(16), key=lambda k: abs(t["y_axis"][k] - float(y)))
+            for rpm, a in row.items():
+                t["values"][r][t["x_axis"].index(int(rpm))] = float(a)
+        return t
+    f = ROOT + "/" + spec["file"]
+    used.add(f)
+    return plain(json.load(open(f, encoding="utf-8"))[spec["key"]])
+
+
+def lin(xs, vs, x):
+    if x <= xs[0]:
+        return vs[0]
+    for a, b, va, vb in zip(xs, xs[1:], vs, vs[1:]):
+        if x <= b:
+            return va + (vb - va) * (x - a) / (b - a)
+    return vs[-1]
+
+
+def on_axis(t, axis):
+    """The map read again at other rpm breakpoints, as the DME would interpolate it, in whole degrees
+    (the cells are signed bytes)."""
+    return {"x_axis": list(axis), "y_axis": list(t["y_axis"]), "values": [[float(round(lin(t["x_axis"], r, x))) for x in axis] for r in t["values"]]}
+
+
+def angle(t, rpm, ro):
+    return round(vanos_target(t, rpm, ro * ro_factor(rpm)), 2)
+
+
+# ── runs ────────────────────────────────────────────────────────────────────────────────────────
+
+def toks(args):
+    return args.split()
+
+
+def tokval(tk, name):
+    for t in tk:
+        if t.startswith(name + "="):
+            return float(t.split("=", 1)[1])
+    return None
+
+
+# Arguments that say which point a run is. Every other argument must be the request's common_args plus
+# exactly one setting's, token for token, or the run is not this calculation's and is never used.
+POINT = ("rpm", "ro", "ro_factor", "in", "ex", "rev_in", "rev_ex", "icv_mm2", "cyl_out")
+
+
+class Runs:
+    """Every light_ve run of the request's files, found by what its arguments say."""
+
+    def __init__(self, files, settings, common):
+        self.settings, self.common = settings, sorted(common.split())
+        self.rows, self.disagree = [], set()
+        for f in files:
+            for line in open(f, encoding="utf-8"):
+                r = json.loads(line)
+                if "args" in r:
+                    r["_file"] = f
+                    self.rows.append(r)
+
+    def setting_of(self, tk):
+        """The setting whose arguments, with common_args, are exactly the run's non-point arguments."""
+        rest = sorted(t for t in tk if t.split("=", 1)[0] not in POINT)
+        names = [s for s, a in self.settings.items() if sorted(self.common + a.split()) == rest]
+        if not names:
+            return None
+        rpm = tokval(tk, "rpm")
+        # The derived arguments must be what sweep.py derives today, or the run is from another rule.
+        if abs(tokval(tk, "ro_factor") - ro_factor(rpm)) > 1e-9 or f"{icv_area(rpm):.2f}" != f"{tokval(tk, 'icv_mm2'):.2f}":
+            return None
+        return names[0]
+
+    def matches(self, r, s, v, rpm, ro, ci, ce):
+        tk = toks(r["args"])
+        return (self.setting_of(tk) == s
+                and tokval(tk, "rev_in") == v and tokval(tk, "rev_ex") == v
+                and tokval(tk, "rpm") == rpm and abs(tokval(tk, "ro") - ro) < 1e-9
+                and abs(tokval(tk, "in") - ci) < 0.005 and abs(tokval(tk, "ex") - ce) < 0.005)
+
+    def get(self, s, v, rpm, ro, ci, ce):
+        hit = [r for r in self.rows if "error" not in r and r.get("converged") and self.matches(r, s, v, rpm, ro, ci, ce)]
+        if not hit:
+            return None
+        # The same arguments in two files: the earlier file in the request wins. The two caches were made
+        # by builds that differ in the last digits (0.006 of 121.64 seen); more than 0.1 % apart means
+        # the arguments do not say everything about the run, and nothing is built on it.
+        lo, hi = min(r["inlet_pct"] for r in hit), max(r["inlet_pct"] for r in hit)
+        if hi > lo * 1.001:
+            raise SystemExit(f"the same run gives different numbers ({lo}, {hi}): {s} {v} {rpm} {ro} {ci} {ce} in "
+                             + ", ".join(sorted({rel(r['_file']) for r in hit})))
+        if hi != lo:
+            self.disagree.add((s, v, rpm, ro, ci, ce, lo, hi))
+        return hit[0]["inlet_pct"]
+
+    def template(self, s, rpm, ro):
+        for r in self.rows:
+            tk = toks(r["args"])
+            if "error" not in r and r.get("converged") and self.setting_of(tk) == s \
+                    and tokval(tk, "rpm") == rpm and abs(tokval(tk, "ro") - ro) < 1e-9:
+                return r
+        return None
+
+
+def wsl(cmd):
+    return subprocess.run(["wsl", "-e", *cmd], capture_output=True, text=True, encoding="utf-8", errors="replace")
+
+
+def run_kernel(exe, args):
+    o = wsl([exe, "quiet", *args.split()])
+    line = next((l for l in o.stdout.splitlines() if l.startswith("RESULT")), None)
+    r = {"args": args, "utc": time.strftime("%Y%m%dT%H%M%S", time.gmtime()), "by": "vanos_estimate.py --run-missing"}
+    if line is None:
+        r["error"] = (o.stderr or o.stdout).strip()[-300:]
+    else:
+        r.update({k: float(x) for k, x in (kv.split("=") for kv in line.split()[1:])})
+    return r
+
+
+def with_args(args, **kw):
+    out = []
+    for t in args.split():
+        k = t.split("=", 1)[0]
+        out.append(f"{k}={kw[k]}" if k in kw else t)
+    return " ".join(out)
+
+
+def run_missing(req, runs, missing, folder, jobs):
+    exe, want = req["kernel"]["exe"], req["kernel"]["sha256"]
+    got = wsl(["sha256sum", exe]).stdout.split()[:1]
+    if got != [want]:
+        raise SystemExit(f"kernel {exe} has sha256 {got}, the request names {want}")
+    todo = []
+    for m in missing:
+        t = runs.template(m["setting"], m["rpm"], m["ro"])
+        if t is None:
+            raise SystemExit(f"no run to take the arguments from for {m}")
+        todo.append(with_args(t["args"], **{"in": m["intake"], "ex": m["exhaust"], "rev_in": m["reverse_flow"], "rev_ex": m["reverse_flow"]}))
+    # The kernel must give a cached run's number back exactly, or its numbers cannot sit beside the cache's.
+    probe = next(r for r in runs.rows if "error" not in r and r.get("converged") and runs.setting_of(toks(r["args"])))
+    again = run_kernel(exe, probe["args"])
+    if "error" in again or round(again["inlet_pct"], 6) != round(probe["inlet_pct"], 6):
+        raise SystemExit(f"the kernel does not reproduce {rel(probe['_file'])}: {probe['inlet_pct']} then {again.get('inlet_pct', again.get('error'))}")
+    print(f"kernel reproduces a cached run exactly ({probe['inlet_pct']}); running {len(todo)}")
+    lock, path = threading.Lock(), folder + "/runs.jsonl"
+
+    def one(a):
+        r = run_kernel(exe, a)
+        with lock, open(path, "a", encoding="utf-8") as fh:
+            fh.write(json.dumps(r) + "\n")
+        return r
+    t0 = time.time()
+    with cf.ThreadPoolExecutor(jobs) as pool:
+        res = list(pool.map(one, todo))
+    bad = [r for r in res if "error" in r or not r.get("converged")]
+    print(f"{len(res)} runs in {time.time() - t0:.0f} s, {len(bad)} failed or not converged")
+    if bad:
+        raise SystemExit("runs failed: " + json.dumps(bad[:3]))
+
+
+# ── build ───────────────────────────────────────────────────────────────────────────────────────
+
+def table_bytes(image, name):
+    x, y, d, n = LAYOUT[name]
+    raw = image[d:d + n]
+    return {"address": d, "length": n, "axis_x_address": x, "axis_y_address": y,
+            "axes_hex": image[x:x + 32].hex() + image[y:y + 32].hex(), "bytes_hex": raw.hex(), "sha256": sha(raw)}
+
+
+def build(name, made=None, run_jobs=None, quiet=False):
+    m = FOLDER_RE.match(name)
+    if not m:
+        raise SystemExit(f"the folder must be named vanos_estimate_v<N>_<yyyymmdd>, not {name}")
+    folder = ACTIVE + "/" + name
+    req_path = folder + "/tuner.json"
+    req_bytes = open(req_path, "rb").read()
+    req = json.loads(req_bytes)
+    version = int(m.group(1))
+    earlier = [(v, p) for v, p in versions() if v < version]
+    later_same = [p for v, p in versions() if v == version and not p.startswith(folder)]
+    if later_same:
+        raise SystemExit(f"version {version} already exists: {later_same}")
+    if not earlier:
+        raise SystemExit("no earlier version on this PC; v2 and on link to the one before")
+    pv, pp = earlier[-1]
+
+    if "session" in req:
+        sdir, image, target = session_car(req, folder, rebuilding=made is not None)
+        image_path, session_files = sdir + "/car.bin", [sdir + "/car.bin", sdir + "/vanos-target.json"]
+    elif made is not None:
+        # Version 2 came before the rule that an estimate is computed from a session's BIN. It is
+        # rebuilt as it was made, from the desk's BIN; nothing new is built this way.
+        image_path, target, session_files = APP + "/uploaded_mss54.bin", None, []
+        image = open(image_path, "rb").read()
+    else:
+        raise SystemExit('the request must name the TUNER session the estimate is computed from ("session": "984")')
+    car = car_maps(image)
+
+    used = set()
+    maps = {cam: resolve_map(req["maps"][cam], cam, car, used) for cam in CAMS}
+    cmp = None
+    if req.get("compare"):
+        cmp = {"label": req["compare"]["label"], **{cam: resolve_map(req["compare"][cam], cam, car, used) for cam in CAMS}}
+    run_files = [ROOT + "/" + f for f in req["runs"]]
+    own = folder + "/runs.jsonl"
+    runs = Runs(run_files + ([own] if os.path.exists(own) else []), req["settings"], req["common_args"])
+    settings = list(req["settings"])
+    missing = []
+
+    def need(s, v, rpm, ro, ci, ce):
+        x = runs.get(s, v, rpm, ro, ci, ce)
+        if x is None:
+            k = {"setting": s, "reverse_flow": v, "rpm": rpm, "ro": ro, "intake": ci, "exhaust": ce}
+            if k not in missing:
+                missing.append(k)
+        return x
+
+    pct = lambda a, b: None if a is None or b is None else round((a / b - 1) * 100, 2)
+    R = req["results"]
+    rows = []
+    for v in R["reverse_flow"] + R.get("wide_open_reverse_flow", []):
+        for s in settings:
+            for ro in (R["ro"] if v in R["reverse_flow"] else [100.0]):
+                base, cg, ng, angs = [], [], [], []
+                for rpm in R["rpm"]:
+                    a0 = (angle(car["intake"], rpm, ro), angle(car["exhaust"], rpm, ro))
+                    a2 = (angle(maps["intake"], rpm, ro), angle(maps["exhaust"], rpm, ro))
+                    b = need(s, v, rpm, ro, *a0)
+                    base.append(None if b is None else round(b, 2))
+                    if cmp:
+                        a1 = (angle(cmp["intake"], rpm, ro), angle(cmp["exhaust"], rpm, ro))
+                        cg.append(pct(need(s, v, rpm, ro, *a1), b))
+                    ng.append(pct(need(s, v, rpm, ro, *a2), b))
+                    angs.append([round(a2[0], 1), round(a2[1], 1)])
+                rows.append({"setting": s, "reverse_flow": v, "ro": ro, "base_pct": base,
+                             "compare_gain_pct": cg if cmp else None, "proposal_gain_pct": ng, "proposal_angles": angs})
+
+    T = req["test"]
+    cells = []
+    for c in T["cells"]:
+        rpm, ro, cam = c["rpm"], float(c["ro"]), c["cam"]
+        ca = {k: angle(car[k], rpm, ro) for k in CAMS}
+        steps = [{"angle_display": ca[cam], "role": "reference", "expected": None}]
+        for a in c["angles"]:
+            at = dict(ca, **{cam: float(a)})
+            by, gaps = [], 0
+            for s in settings:
+                for v in T["reverse_flow"]:
+                    g = pct(need(s, v, rpm, ro, at["intake"], at["exhaust"]), need(s, v, rpm, ro, ca["intake"], ca["exhaust"]))
+                    if g is None:
+                        gaps += 1
+                    else:
+                        by.append({"setting": s, "reverse_flow": v, "pct": g})
+            st = {"angle_display": float(a), "role": "test", "expected": None}
+            other = "exhaust" if cam == "intake" else "intake"
+            if gaps:
+                st["not_computed_because"] = f"計算が {len(settings) * len(T['reverse_flow'])} 本のうち {gaps} 本足りない（missing_runs）"
+            else:
+                st["expected"] = {"min_pct": min(b["pct"] for b in by), "max_pct": max(b["pct"] for b in by),
+                                  "how": (f"{rpm:,} rpm・開度 {ro:g} %。{JA[cam]}を {ca[cam]:g} から {float(a):g} へ動かし、{JA[other]}は車のマップの {ca[other]:g} のまま。"
+                                          f"設定 {'・'.join(settings)}、弁の逆流の係数 {'・'.join(f'{v:g}' for v in T['reverse_flow'])} の {len(by)} 通りの計算の幅"),
+                                  "by": by}
+            steps.append(st)
+        steps.append({"angle_display": ca[cam], "role": "reference", "expected": None})
+        cells.append({"rpm": rpm, "ro": ro, "cam": cam, "hold_ro_min": T["hold_ro_min"], "hold": T["hold"], "car_angles": ca, "steps": steps})
+
+    if missing and run_jobs:
+        run_missing(req, runs, missing, folder, run_jobs)
+        return build(name, made, None, quiet)
+
+    axes = {}
+    for cam in CAMS:
+        cx, px = car[cam]["x_axis"], maps[cam]["x_axis"]
+        axes[cam] = ([int(x) for x in cx if x not in px], [int(x) for x in px if x not in cx])
+        if list(map(float, car[cam]["y_axis"])) != maps[cam]["y_axis"]:
+            raise SystemExit(f"the {cam} proposal moves the load axis; not supported")
+    moved = [cam for cam in CAMS if axes[cam][0] or axes[cam][1]]
+    why = None
+    if moved:
+        why = (f"この案は{'・'.join('吸気' if c == 'intake' else '排気' for c in moved)}のマップの回転数の軸を変える（"
+               + "、".join(f"{', '.join(map(str, axes[c][0]))} rpm を外し {', '.join(map(str, axes[c][1]))} rpm を入れる" for c in moved)
+               + "）。TUNER が書けるのは、車のいまの軸の上の値だけ。軸を書き換える機能はまだ無く、軸を書き換えた BIN を DME が正しく補間するかも確かめていない。")
+    else:
+        why = "この版は書く案（充填のセルごとのシミュレーション）を持たない。書くのは、手順 1 で測った結果から CHANGE が組む。"
+
+    prev_bytes = open(pp, "rb").read()
+    ex_path = os.path.abspath(__file__)
+    sources = sorted({rel(f) for f in run_files + sorted(used) + session_files} | ({rel(own)} if os.path.exists(own) else set()))
+    data = {
+        "schema": "vanos-estimate/2",
+        "identity": {
+            "version": version,
+            "made": made or datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "previous": {"version": pv, "file": rel(pp), "sha256": sha(prev_bytes)},
+            "title": req["title"], "asked": req["asked"],
+            "request": {"file": rel(req_path), "sha256": sha(req_bytes)},
+            "sources": [{"file": f, "sha256": fsha(ROOT + "/" + f)} for f in sources],
+            "exporter": {"file": os.path.relpath(ex_path, REPO).replace("\\", "/"), "sha256": fsha(ex_path)},
+            "code": [{"file": f, "sha256": fsha(CODE_REPO + "/" + f)} for f in CODE],
+            "kernel": req["kernel"], "settings": req["settings"], "common_args": req["common_args"],
+            **({"session": {"id": target["session"]["id"], "seq": target["session"]["seq"], "label": target["session"]["label"],
+                            "status": target["session"]["status"], "car_image_sha256": target["car"]["sha256"],
+                            "car_image_source": target["car"]["source"], "attach": target["attach"],
+                            "to": {"id": target["to"]["id"], "seq": target["to"]["seq"]}, "why": target["why"]}} if target else {}),
+        },
+        "writable": False,
+        "not_writable_because": why,
+        "base": {"vanos_source": {"file": rel(image_path), "sha256": sha(image)},
+                 "tables": {nm: table_bytes(image, nm) for nm in LAYOUT}},
+        "maps": {cam: {"car": plain(car[cam]), "car_on_proposal_axis": on_axis(plain(car[cam]), maps[cam]["x_axis"]), "proposal": maps[cam], "axis_removed": axes[cam][0], "axis_added": axes[cam][1]} for cam in CAMS},
+        "compare": cmp,
+        "results": {"meaning": ("計算の流入空気。base_pct は車のいまの角度での値（表の空気の %）。proposal_gain_pct はこの案の、そこからの増え方（%）"
+                                + (f"。compare_gain_pct は比べる案（{cmp['label']}）の増え方" if cmp else "")
+                                + "。proposal_angles はこの案の吸気／排気の角度（表示値）。null はその計算が無いこと（missing_runs）。"),
+                    "rpm": R["rpm"], "rows": rows},
+        "test": {"what": T["what"], "move_max_ro": T["move_max_ro"], "cells": cells},
+        "missing_runs": missing,
+        "limits": req.get("limits", []),
+    }
+    import jsonschema
+    jsonschema.validate(data, json.load(open(SCHEMA, encoding="utf-8")))
+    if not quiet:
+        for c in cells:
+            print(c["rpm"], c["cam"], " ".join(
+                f"{s['angle_display']:g}:" + ("ref" if s["role"] == "reference" else (f"{s['expected']['min_pct']:+.1f}..{s['expected']['max_pct']:+.1f}" if s["expected"] else "n/c"))
+                for s in c["steps"]))
+        print(len(missing), "runs missing;", len(runs.disagree), "points found in two files with last-digit differences (the earlier file used)")
+    return folder, data
+
+
+def write(folder, data):
+    out = folder + "/estimate.json"
+    if os.path.exists(out):
+        raise SystemExit(f"{out} exists; a version is written once")
+    body = (json.dumps(data, ensure_ascii=False, indent=1) + "\n").encode("utf-8")
+    open(out, "wb").write(body)
+    open(out + ".sha256", "w").write(sha(body) + "  estimate.json\n")
+    I = data["identity"]
+    lines = [f"# VANOS のシミュレーション 第 {I['version']} 版：{I['title']}", "",
+             f"- 頼まれたこと: {I['asked']}",
+             f"- 作ったもの: `estimate.json`（sha256 {sha(body)}）。`Source/LightVE/estimate/vanos_estimate.py build` が `tuner.json` から作った。手で書いた数字は無い。",
+             f"- 前の版: 第 {I['previous']['version']} 版 `{I['previous']['file']}`（sha256 {I['previous']['sha256'][:16]}）",
+             (f"- 元にした BIN: TUNER のセッション #{I['session']['seq']} の車の BIN（sha256 {I['session']['car_image_sha256'][:16]}、`session/car.bin`）。付く先: #{I['session']['to']['seq']}。{I['session']['why']}"
+              if "session" in I else "- 元にした BIN: 机の `app_data/uploaded_mss54.bin`（セッションから作る決まりの前の版）"),
+             f"- 書けるか: {'はい' if data['writable'] else 'いいえ。' + data['not_writable_because']}",
+             f"- 足りない計算: {len(data['missing_runs'])} 本" + ("（`missing_runs`。`build --run-missing` で回せる）" if data["missing_runs"] else ""),
+             "- 元のデータ（読んだだけ）:"]
+    lines += [f"  - `{s['file']}` sha256 {s['sha256'][:16]}" for s in I["sources"]]
+    lines += ["", "## 手順 1 の試験（計算の見込み）", "", "| 回転数 | 開度 | カム | 角度 | 見込み |", "| ---: | ---: | --- | ---: | --- |"]
+    for c in data["test"]["cells"]:
+        for s in c["steps"]:
+            if s["role"] == "test":
+                e = s["expected"]
+                lines.append(f"| {c['rpm']:,} | {c['ro']:g} | {'吸気' if c['cam'] == 'intake' else '排気'} | {s['angle_display']:g} | "
+                             + (f"{e['min_pct']:+.1f}〜{e['max_pct']:+.1f} %" if e else "計算していない") + " |")
+    lines += ["", "## 抑え", ""] + [f"- {l}" for l in data["limits"]] + [""]
+    open(folder + "/REPORT.md", "w", encoding="utf-8").write("\n".join(lines))
+    print("wrote", out, sha(body))
+
+
+# ── check ───────────────────────────────────────────────────────────────────────────────────────
+
+def strip_made(d):
+    d = json.loads(json.dumps(d))
+    d["identity"]["made"] = ""
+    d["identity"].pop("exporter", None)
+    return d
+
+
+def check():
+    import jsonschema
+    schema = json.load(open(SCHEMA, encoding="utf-8"))
+    bad = 0
+    vs = versions()
+    by_version = dict(vs)
+    for v, p in vs:
+        body = open(p, "rb").read()
+        d = json.loads(body)
+        side = open(p + ".sha256").read().split()[0] if os.path.exists(p + ".sha256") else None
+        problems = []
+        if side and side != sha(body):
+            problems.append("estimate.json does not match its .sha256")
+        if d["schema"] == "vanos-estimate/1":
+            print(f"v{v}  {rel(p)}  (version 1: checked by verify:vanos in TUNER)" + ("" if not problems else "  " + "; ".join(problems)))
+            bad += len(problems)
+            continue
+        try:
+            jsonschema.validate(d, schema)
+        except jsonschema.ValidationError as e:
+            problems.append(f"schema: {e.message}")
+        I = d["identity"]
+        prev = I["previous"]
+        if prev["version"] != max(x for x in by_version if x < v) or sha(open(ROOT + "/" + prev["file"], "rb").read()) != prev["sha256"]:
+            problems.append("the version chain does not link to the version before")
+        for c in I["code"]:
+            if fsha(CODE_REPO + "/" + c["file"]) != c["sha256"]:
+                problems.append(f"code changed: {c['file']}")
+        for s in [I["request"], *I["sources"]]:
+            f = ROOT + "/" + s["file"]
+            if not os.path.exists(f) or fsha(f) != s["sha256"]:
+                problems.append(f"source changed: {s['file']}")
+        if I["exporter"]["sha256"] != fsha(os.path.abspath(__file__)):
+            print(f"   note: v{v} was made by another revision of this script; rebuilding with this one")
+        if not problems:
+            name = os.path.basename(os.path.dirname(p))
+            _, again = build(name, made=I["made"], quiet=True)
+            if strip_made(again) != strip_made(d):
+                problems.append("rebuilding from the request and sources gives different content")
+        print(f"v{v}  {rel(p)}  " + ("ok" if not problems else "DRIFT: " + "; ".join(problems)))
+        bad += len(problems)
+    if bad:
+        raise SystemExit(f"{bad} problem(s)")
+    print("all versions check")
+
+
+def main():
+    a = sys.argv[1:]
+    if not a or a[0] not in ("build", "check", "next", "send"):
+        raise SystemExit(__doc__)
+    if a[0] == "next":
+        vs = versions()
+        print((vs[-1][0] if vs else 0) + 1)
+    elif a[0] == "check":
+        check()
+    elif a[0] == "send":
+        p = ACTIVE + "/" + a[1] + "/estimate.json"
+        d = json.load(open(p, encoding="utf-8"))
+        if "session" not in d["identity"]:
+            raise SystemExit("this version was not computed from a session; there is no session to send it to")
+        print(npm_notebook("estimate", d["identity"]["session"]["id"], p, *(["--dry"] if "--dry" in a else [])))
+    else:
+        jobs = int(a[a.index("--run-missing") + 1]) if "--run-missing" in a else None
+        folder, data = build(a[1], run_jobs=jobs)
+        if "--dry" in a:
+            print("dry run, nothing written")
+        else:
+            write(folder, data)
+
+
+if __name__ == "__main__":
+    main()
