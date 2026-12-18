@@ -83,12 +83,13 @@ TUNER のコードは手元の `feat/develop` にある（ブランチ `claude/v
 | 1 CAM TEST（M5） | DS2 のカム角の指令と診断の終わり、計画の門、ランプ、到達と「戻った」、止める条件、三段の止め方、アイドルの確認 ①〜④、段ごとの空気の比 | `lib/dme-link/ds2.ts`、`lib/vanos/camCommand.ts`・`camController.ts`・`stepResult.ts`、`hooks/useCamTest.ts`、`VanosCamTest.tsx` | `verify:vanos-cam` |
 | 2 CHANGE（M6） | マニフェストの VANOS の行、書く前の照合、「試験の前」「一つ前」 | `lib/vanos/change.ts`、`buildImage.ts` の `buildImageReport`、`composeVeGrid.ts` の種、`hooks/useVanosChange.ts`、`VanosChange.tsx`、`page.tsx` の書き込みの道 | `verify:vanos-change` |
 | 3 RESULT（M6） | 改善量の差と 2u の判定、一文のまとめ | `lib/vanos/score.ts`、`VanosResult.tsx` | `verify:vanos-score` |
+| 声（M3） | タブの側 `tuner_vanos_*`。中継の側 `mapping_vanos_*` と topic `vanos` は `matrix-tsunagi` の手元のブランチ `claude/vanos-m3`（push・デプロイは運営者が決める） | `lib/bridge/vanosTools.ts`、`lib/vanos/excluded.ts` | `verify:vanos-bridge` |
 
 残り：
 
 - **車（運営者が居るとき）。** アイドルの四つの確認（設計書 §3.5）→ 部分負荷の 1 設定。最初に分かるのは、三段の止め方のどれが効くか。
 - **M2 の車の分。** 純正の角度の全開を同じギア・同じ区間で 3 本以上。§9 の 2u と「半分」を決め直す。
-- **M3。** Matrix の `mapping_vanos_…` と `mapping_guide` の topic `vanos`（別のリポジトリ。デプロイは運営者が決める）。
+- **M3 の残り。** 中継のブランチ `claude/vanos-m3` の push とデプロイ（運営者が決める）、声で通して確かめる、CO-WORK のノート。
 - **M4。** 途中の段の見積もり 520 点（第 2 版）と、計算し直しのループ。
 - **手順 3 の自動化。** 書いたあとの VE の走行の補正後 `kf_rf_soll` ÷「試験の前」を成績表に入れる道（いまは手順 1 の段の比だけ）。
 - **画面をブラウザで確かめる。** 開発版の免責の同意を運営者が押せば、Claude が開いて確かめられる。
@@ -124,6 +125,6 @@ OpenWAM の Motion を続けてください。
 最初に CSL_Simulator/docs/MOTION_HANDOVER.md を読み、そこに書いてある順に読んでください。
 D0〜D8 は決まっています。訊き直さないでください。
 TUNER の VANOS の作業は手元の feat/develop にあります（手順 0〜3、シミュレータの試験まで）。
-§6 の「残り」のうち、車の要らないもの（M3、M4、手順 3 の自動化）から進め、
+§6 の「残り」のうち、車の要らないもの（M4、手順 3 の自動化）から進め、
 終わりの条件（設計書 §11.2）を通したら、短く報告してください。
 ```
