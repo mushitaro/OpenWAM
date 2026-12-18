@@ -5,7 +5,7 @@
 | 書いた日 | 2026-12-18 |
 | 書いた | Claude（チャットのセッション。運営者の指示「Claude Code に引き継ぐので、引き継げる形に纏めて」） |
 | 読む人 | Motion を作る Claude Code（Opus） |
-| 状態 | 設計は `MOTION_DESIGN.md` 0.8（2026-12-18）。M0 は済み、D0〜D8 は全部決まった（§5）。M1 の殻ができた（§6）：TUNER の VANOS の作業は手元の `feat/develop` から切ったブランチ `claude/vanos-m1`、見積もりファイルの第 1 版は `OpenWAM-data/active/vanos_estimate_v1_20261218/`。`vanos-collector` は新しい記録を受けない形にした（デプロイは運営者が決める）。次は M2 |
+| 状態 | 設計は `MOTION_DESIGN.md` 0.9（2026-12-18）。M0・M1 は済み。M2（手順 0）・M5（手順 1）・M6（手順 2・3）はコードとシミュレータの試験まで済み（TUNER の手元の `feat/develop`、`d5c3f42`）。車ではまだ何も通していない。残りは §6 と設計書 §11.3。`vanos-collector` は新しい記録を受けない形にした（デプロイは運営者が決める） |
 
 この文書は入口。中身は設計書が持つ。ここに設計を写さない。
 
@@ -72,34 +72,27 @@ D0〜D8 は全部決まった。中身と理由は設計書 §2・§12。
 
 訊くときは、一度に一つ、材料と一緒に、問いを最後の段落に一つだけ置く。
 
-## 6. M1（殻はできた、2026-12-18）と次の仕事（M2）
+## 6. できたもの（2026-12-18）と残り
 
-| できたもの | どこ |
-|---|---|
-| VANOS の作業（機能 `vanos`、`experimental`。`MODE_TABS` は STARTUP・VANOS・LOG・CALIBRATION・CO-WORK、WRITE の行は無し） | TUNER `src/lib/features.ts` |
-| 記録の形 `VANOS`（VE の組で、カムの RAM 読みを毎サンプル。ブロック 35 にバンク 1 のカム角は無い、設計書 §8.1） | TUNER `src/lib/log-engine/logProfile.ts` |
-| VANOS のタブ（見積もりファイルを読み、版・sha・BIN との照合を出す。手順 0〜3 は空の状態） | TUNER `src/components/VanosPanel.tsx` |
-| 見積もりファイルの読み取りと検査 | TUNER `src/lib/vanos/`（`estimate.ts`、`jsonSchema.ts`、Schema の写し）、`npm run verify:vanos` |
-| Schema と書き出し | `Source/LightVE/estimate/` |
-| 第 1 版 | `OpenWAM-data/active/vanos_estimate_v1_20261218/`（REPORT.md に中身と足りないもの） |
-| `vanos-collector` を読むだけに | `CSL_Simulator/vanos-collector/`（POST・DELETE は 410。デプロイは運営者が決める） |
+TUNER のコードは手元の `feat/develop` にある（ブランチ `claude/vanos-m2` を早送りで入れた）。GitHub には push しない（履歴に VIN がある）。状態の正本は設計書 §11.3。
 
-残り：途中の段の見積もり 520 点（第 2 版）。TUNER のブランチを `feat/develop` に入れるかは運営者が決める。
+| 手順 | できたもの | どこ（TUNER） | 試験 |
+|---|---|---|---|
+| 殻（M1） | 機能 `vanos`、記録の形 `VANOS`、VANOS のタブ、見積もりファイルの読み取り | `features.ts`、`logProfile.ts`、`VanosPanel.tsx`、`lib/vanos/estimate.ts` | `verify:vanos` |
+| 0 BASELINE（M2） | セルごとの 3 段の数、走行を除く・戻す、今回できる検証の一覧 | `lib/vanos/baseline.ts`・`checks.ts`、`lib/motion/drivenRegion.ts`、`VanosBaseline.tsx` | `verify:vanos-baseline` |
+| 1 CAM TEST（M5） | DS2 のカム角の指令と診断の終わり、計画の門、ランプ、到達と「戻った」、止める条件、三段の止め方、アイドルの確認 ①〜④、段ごとの空気の比 | `lib/dme-link/ds2.ts`、`lib/vanos/camCommand.ts`・`camController.ts`・`stepResult.ts`、`hooks/useCamTest.ts`、`VanosCamTest.tsx` | `verify:vanos-cam` |
+| 2 CHANGE（M6） | マニフェストの VANOS の行、書く前の照合、「試験の前」「一つ前」 | `lib/vanos/change.ts`、`buildImage.ts` の `buildImageReport`、`composeVeGrid.ts` の種、`hooks/useVanosChange.ts`、`VanosChange.tsx`、`page.tsx` の書き込みの道 | `verify:vanos-change` |
+| 3 RESULT（M6） | 改善量の差と 2u の判定、一文のまとめ | `lib/vanos/score.ts`、`VanosResult.tsx` | `verify:vanos-score` |
 
-以下は M1 を始める前に書いたもの。
+残り：
 
-
-設計書 §11.2 の M1。始める前に揃えるもの：
-
-| 着手の条件 | どこで |
-|---|---|
-| TUNER の `feat/develop` の手元のチェックアウト（クラウドの `preview` ではない） | 運営者の PC |
-| `OpenWAM-data` の `proposal.json`・`cells.json`（見積もりファイルの第 1 版の元） | 運営者の PC |
-| 設計書 0.7 の §4.1（作業とタブ）、§4.3（見積もりファイルの中身：角度の二つの単位、純正・確定案・途中の段、参考の候補、追えない移りの印） | このリポジトリ |
-
-M1 の中身：TUNER の VANOS の作業の殻（`MODE_TABS` の行、機能 `vanos` を `experimental` で、`process: 'VANOS'` と記録の形、空の VANOS のタブ）と、見積もりファイル（JSON Schema、`Source/LightVE` から書き出すスクリプト、読む側の検査、版）。終わりの条件は設計書 §11.2。
-
-車が要るもの（アイドルの四つの確認、設計書 §3.5）は M5 で、運営者が居るときに行う。
+- **車（運営者が居るとき）。** アイドルの四つの確認（設計書 §3.5）→ 部分負荷の 1 設定。最初に分かるのは、三段の止め方のどれが効くか。
+- **M2 の車の分。** 純正の角度の全開を同じギア・同じ区間で 3 本以上。§9 の 2u と「半分」を決め直す。
+- **M3。** Matrix の `mapping_vanos_…` と `mapping_guide` の topic `vanos`（別のリポジトリ。デプロイは運営者が決める）。
+- **M4。** 途中の段の見積もり 520 点（第 2 版）と、計算し直しのループ。
+- **手順 3 の自動化。** 書いたあとの VE の走行の補正後 `kf_rf_soll` ÷「試験の前」を成績表に入れる道（いまは手順 1 の段の比だけ）。
+- **画面をブラウザで確かめる。** 開発版の免責の同意を運営者が押せば、Claude が開いて確かめられる。
+- MOTION（シミュレーター）の車の画面を外す（D3）。
 
 ## 7. 確かめていないこと（持ち込まない）
 
@@ -127,9 +120,10 @@ M1 の中身：TUNER の VANOS の作業の殻（`MODE_TABS` の行、機能 `va
 ## 9. 次のセッションへ渡す言葉（例）
 
 ```
-OpenWAM の Motion の M1 を進めてください。
+OpenWAM の Motion を続けてください。
 最初に CSL_Simulator/docs/MOTION_HANDOVER.md を読み、そこに書いてある順に読んでください。
 D0〜D8 は決まっています。訊き直さないでください。
-M1（TUNER の VANOS の作業の殻と、見積もりファイル）を、TUNER は feat/develop で作り、
+TUNER の VANOS の作業は手元の feat/develop にあります（手順 0〜3、シミュレータの試験まで）。
+§6 の「残り」のうち、車の要らないもの（M3、M4、手順 3 の自動化）から進め、
 終わりの条件（設計書 §11.2）を通したら、短く報告してください。
 ```
