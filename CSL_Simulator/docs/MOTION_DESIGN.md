@@ -2,10 +2,10 @@
 
 | | |
 |---|---|
-| 作成日 | 2026-12-17（0.2〜0.5 は 2026-12-18） |
-| 版 | 0.5 |
-| 対象 | Motion — OpenWAM の計算が出した VANOS マップと `kf_rf_soll` を、車で確かめて表に戻し、外れた分でモデルを直すアプリ |
-| 状態 | 設計。M0 の棚卸し（`MOTION_M0_INVENTORY.md`）でコードと突き合わせ、食い違いを直した（0.5）。D0 は B（TUNER ACW の中のタブ）、D1 は B（アプリが送り、声の「次へ」で AI が次の段へ）、D4 は ALPHA-N の合流点に足す、D6 は全部を誰でも、D8 は見積もりが無くても小さい幅で探す、D5 は TUNER の SYNC に寄せる、D7 は運営者が PC のセッションに頼む、D3 は TUNER のタブを VANOS・シミュレーターを MOTION と呼ぶ、に決まった。§4・§6・§7 はまだ A の形で書いてあり、M1 の前に B の形と新しい名前で書き直す。判断を待つものは無い |
+| 作成日 | 2026-12-17（0.2〜0.6 は 2026-12-18） |
+| 版 | 0.6 |
+| 対象 | Motion — OpenWAM の計算が出した VANOS マップと `kf_rf_soll` を、車で確かめて表に戻し、外れた分でモデルを直すループ。車の側は TUNER ACW の VANOS の作業、計算の側は PC（D0・D3） |
+| 状態 | 設計。M0 の棚卸し（`MOTION_M0_INVENTORY.md`）でコードと突き合わせ、食い違いを直した（0.5）。D0 は B（TUNER ACW の中のタブ）、D1 は B（アプリが送り、声の「次へ」で AI が次の段へ）、D4 は ALPHA-N の合流点に足す、D6 は全部を誰でも、D8 は見積もりが無くても小さい幅で探す、D5 は TUNER の SYNC に寄せる、D7 は運営者が PC のセッションに頼む、D3 は TUNER のタブを VANOS・シミュレーターを MOTION と呼ぶ、に決まった。§4〜§7 を TUNER の VANOS の作業の形に書き直した（0.6）。判断を待つものは無い。次は M1 |
 | 書いた | Claude（チャットのセッション。運営者の依頼、2026-12-17・18） |
 | 作る | Claude Code（Opus） |
 
@@ -85,7 +85,7 @@ flowchart TD
     C2["見積もりファイル 第 n 版<br/>走る前の予測を入れる"]
     C1 --> C2
   end
-  subgraph CAR["車（Motion と、声の AI）"]
+  subgraph CAR["車（TUNER の VANOS と、声の AI）"]
     P1["準備<br/>接続・BIN を読む・見積もりファイルと照合"]
     P2{"パッチと学習値は<br/>試験の状態か"}
     P3["PATCH を入れて書く（人が押す）<br/>学習値をリセット"]
@@ -247,11 +247,11 @@ sequenceDiagram
   box rgb(245,245,245) 車の中
     actor U as ドライバー（声と手）
     participant A as AI（スマホの音声チャット）
-    participant N as ナビ（Motion の画面）
+    participant N as ナビ（TUNER の VANOS）
     participant D as DME
   end
   box rgb(235,242,250) 家
-    participant P as PC（Motion の画面と計算）
+    participant P as PC（TUNER の VANOS と計算）
   end
   Note over U,D: 停車中
   U->>A: 「つないで、準備して」
@@ -285,11 +285,11 @@ sequenceDiagram
   box rgb(245,245,245) 車の中
     actor U as ドライバー（声と手）
     participant A as AI（スマホの音声チャット）
-    participant N as ナビ（Motion の画面）
+    participant N as ナビ（TUNER の VANOS）
     participant D as DME
   end
   box rgb(235,242,250) 家
-    participant P as PC（Motion の画面と計算）
+    participant P as PC（TUNER の VANOS と計算）
   end
   U->>A: 「記録を始めて」
   A->>N: 記録を始める
@@ -324,11 +324,11 @@ sequenceDiagram
   box rgb(245,245,245) 車の中
     actor U as ドライバー（声と手）
     participant A as AI（スマホの音声チャット）
-    participant N as ナビ（Motion の画面）
+    participant N as ナビ（TUNER の VANOS）
     participant D as DME
   end
   box rgb(235,242,250) 家
-    participant P as PC（Motion の画面と計算）
+    participant P as PC（TUNER の VANOS と計算）
   end
   Note over U,D: 停車中
   U->>A: 「カムのテストを始めたい」
@@ -368,11 +368,11 @@ sequenceDiagram
   box rgb(245,245,245) 車の中
     actor U as ドライバー（声と手）
     participant A as AI（スマホの音声チャット）
-    participant N as ナビ（Motion の画面）
+    participant N as ナビ（TUNER の VANOS）
     participant D as DME
   end
   box rgb(235,242,250) 家
-    participant P as PC（Motion の画面と計算）
+    participant P as PC（TUNER の VANOS と計算）
   end
   Note over U,D: 停車中
   U->>A: 「今日の結果で、書くものを用意して」
@@ -403,11 +403,11 @@ sequenceDiagram
   box rgb(245,245,245) 車の中
     actor U as ドライバー（声と手）
     participant A as AI（スマホの音声チャット）
-    participant N as ナビ（Motion の画面）
+    participant N as ナビ（TUNER の VANOS）
     participant D as DME
   end
   box rgb(235,242,250) 家
-    participant P as PC（Motion の画面と計算）
+    participant P as PC（TUNER の VANOS と計算）
   end
   U->>A: 「記録を始めて」
   A->>N: 記録を始める
@@ -443,12 +443,12 @@ sequenceDiagram
   box rgb(235,242,250) 家
     actor U as ユーザー
     participant B as AI（PC のセッション）
-    participant P as PC（Motion の画面）
+    participant P as PC（TUNER の VANOS）
     participant C as PC（計算：Source/LightVE）
   end
   box rgb(245,245,245) 車の中
     participant A as AI（スマホの音声チャット）
-    participant N as ナビ（Motion の画面）
+    participant N as ナビ（TUNER の VANOS）
   end
   U->>B: 「昨日の記録で、計算し直して」
   B->>P: 記録とノートを取り込む（OpenWAM-data に足す）
@@ -474,26 +474,36 @@ sequenceDiagram
 
 ### 4.1 どこに作るか
 
-Motion は、TUNER とほぼ同じ機能（接続、BIN とセッション、パッチの入・切、学習値のリセット、マニフェストと書き込み、VE の記録と補正）の上に、見積もりファイル、カム角の指令、成績表を足したもの。だから、TUNER の機能を作り直さない形にする。どの形にするかは運営者の判断（§12 D0）。この文書は、**TUNER のコードをまるごと土台として束ね、その上に Motion のタブを足す**形で書いている。
+**TUNER ACW の中の、VANOS という作業（D0・D3）。** TUNER には作業ごとにタブの組がある（`lib/features.ts` の `MODE_TABS`。VE、IDLE、LLS、INERTIA）。VANOS はその一つとして足す。
 
-**M0 で分かったこと（0.5）。** TUNER の画面は `src/app/page.tsx` 一枚（7,809 行）に組まれていて、束ねて使えるのは `lib/` と hook（`useDmeLink`、`useBinaryFile`、`useSessionDb`）まで。ハブのリング、マニフェストの組み立て、WRITE の門は page.tsx の中にある。別のアプリで束ねると、画面の組み立てを Motion の側にもう一つ作ることになる。TUNER ACW には、ACW だけに出すタブの仕組み（`lib/features.ts`）、CALIBRATION、CO-WORK、SYNC、Matrix のタブ側がもう在る（`MOTION_M0_INVENTORY.md` F1・§2）。
-
-`CSL_Simulator/frontend` には、ライブの記録（`LiveTelemetry`）、カム角の指令とカバレッジ（`VanosSweepPanel`、`lib/sweep`）、事前準備の読み取り（`PreflightPanel`、`lib/preflight`）、練習用のリンクがもうある。Motion に足す部分の種はここから取る。
-
-### 4.2 持ち込み方
-
-**写さない。束ねる。** Matrix が TUNER のコードを `vendor/` のサブモジュールで束ねているのと同じ形。束ねられない所だけ、いまの `scripts/check-ported.mjs` の形（逐語の写しと、それを確かめる検査）を使い、写しを直さない。フラッシュの道は一つ（`tsunagi-m-link` §19〜§24）。
-
-| 仕組み | 持ち主 | Motion での使い方 |
+| 作業 | タブ | 何をするか |
 |---|---|---|
-| TUNER の機能の全部（§5） | TUNER | 束ねて、そのまま使う |
-| `kf_rf_soll` のセル単位の持ち主（`composeVeGrid`） | TUNER | 「Motion の見積もり」の種を足す所は TUNER の側の変更になる（§12 D4） |
-| 車に送ってよいものの表、止まる理由の閉じた一覧、送る直前の測定、台帳、能力の答え | MONITORING `packages/monitoring-engine`（`policy.ts` の `OWNER_DECISION`、`stopReasons.ts`、`runGate.ts`、`capabilities.ts`）。タブ側は `src/lib/bridge` | 束ねて使う。ただし表のエンジンの部品を動かす行は全部「停車中」で、送る直前に車速 0 を測る。走行中のカム角の指令は、この表のままでは通らない（§12 D1） |
-| カム角の指令、ランプ、到達の判定、カバレッジ | `CSL_Simulator/frontend/lib/sweep`・`lib/dme-link/ds2.ts` | Motion の持ち物として残す |
+| VANOS（足す） | STARTUP、**VANOS**、LOG、CALIBRATION | 手順 0・1・2 と成績表。走りが画面の主役で、LOG はその証拠、CALIBRATION は表のバイト（IDLE・LLS と同じ並び） |
+| VE（今のまま） | STARTUP、CURRENT、LAMBDA、NEW、DIFF、LOG ほか | 手順 3。VANOS を書いたあとの `kf_rf_soll` をいつもの手順で合わせる |
+
+- VANOS のタブは機能 `vanos` として `FEATURES` に足し、段は `experimental`（ACW 版だけに出る）。ACW では最初から誰でも使える（D6）。
+- セッションは作業を持つ（`schema.ts` の `process`）。VANOS のセッションは `process: 'VANOS'` で、記録の形（`LogProfile`）を一つ足す。
+- TUNER の開発の幹は運営者の PC の `feat/develop` で、GitHub の `preview` はそこから作る写し。VANOS のコードは `feat/develop` に入れる（クラウドのセッションは `preview` に push しない）。
+
+### 4.2 持ち込むもの
+
+TUNER の機能（§5）は、同じアプリの中なのでそのまま使う。外から入れるのは下の三つだけ。入れたら、元の側の写しは持たない（持ち主は一つ）。
+
+| 持ち込むもの | 今の場所 | TUNER での持ち主 |
+|---|---|---|
+| カム角の直接指令（DS2）、ランプ、到達の判定、カバレッジ | `CSL_Simulator/frontend/lib/dme-link/ds2.ts` の `setVanosTarget`、`lib/sweep` | `lib/dme-link` に指令を足し、`lib/vanos/` に計画と判定を置く。TUNER の DS2 の層（バイトを待つ、CommandGate）を通す（`tsunagi-m-link`） |
+| 走れた領域（セル、ギア、加速、居続け） | `CSL_Simulator/frontend/lib/motion/drivenRegion.ts`（試験つき） | `lib/vanos/drivenRegion.ts`。使えるサンプルの判定は TUNER の `log-engine` のものを渡す |
+| 見積もりファイルの読み取り | まだ無い（§4.3） | `lib/vanos/estimate.ts`。JSON Schema で検査する |
+
+持ち込みが済んだら、MOTION（シミュレーター）の車につなぐ画面（Live (DS2) → VANOS 掃引）を外し、`check-ported.mjs` の対象からも外す（D3）。
+
+**車に送ってよいかの門。** MONITORING のエンジンの表（`OWNER_DECISION`）は、エンジンの部品を動かす行を全部「停車中」にしていて、走行中のカム角は通らない。D1 の例外は VANOS のタブだけのもので、門は TUNER の側に置く：停車中に人が画面で構えた計画の中だけ、アプリが条件（低い負荷・実角・温度・電圧）を見て送る。安全はアプリのコードと試験で守る（D6）。門の試験は、計画の外の角度・幅・順番を送れないこと、条件が欠けたら送らないこと、止めるが誰からでもいつでも効くことを縛る。
+
+**`kf_rf_soll` を書く所（D4）。** VANOS を変えたあとの `kf_rf_soll` は、TUNER の ALPHA-N の合流点（`writtenVeGrid`）に種を一つ足して書く。CALIBRATION の編集では書かない（表の持ち主を二つにしない）。VANOS マップ（`KF_EVAN1_SOLL`・`KF_AVAN1_SOLL`）は CALIBRATION の編集（`CalEdit`）で書く。どちらも一つの `buildImage` を通って、人が WRITE を押す。
 
 ### 4.3 計算との受け渡し — 見積もりファイル
 
-計算は PC で走る（1 点に CPU で十数秒）。Motion が読むのは、計算の結果を一つにまとめた JSON のファイル。ここでは「見積もりファイル」と呼ぶ。**版を持つ。** 計算し直すたびに次の版を作り、前の版を消さない。
+計算は PC で走る（1 点に CPU で十数秒）。VANOS のタブが読むのは、計算の結果を一つにまとめた JSON のファイル。ここでは「見積もりファイル」と呼ぶ。**版を持つ。** 計算し直すたびに次の版を作り、前の版を消さない。無い車でも、小さい幅で探して回る（D8）。計算を起こすのは運営者で、PC のセッションに頼む（D7）。
 
 | 中身 | 何のため |
 |---|---|
@@ -510,22 +520,22 @@ Motion は、TUNER とほぼ同じ機能（接続、BIN とセッション、パ
 
 ### 4.4 Matrix とのつなぎ
 
-- 入口もコネクタも増やさない。Motion のタブは、ほかの ACW 版と同じように、自分のサーバーから短命のチケットを受け取って中継につなぎ、自分の道具を申告する。
-- 中継のコードで確かめたこと（0.5）：MONITORING と MAINTENANCE はタブの hello で道具を申告する（`ledger: 'hello'`）。TUNER（`mapping_`）の 29 の道具は中継のコードに書かれている（`ledger: 'code'`）。部屋は「カテゴリ × Mainstay × 人」に一つで、一つのタブだけが答える。Motion を足すなら `bridge/src/apps.ts` に行を一つ足し、`ledger: 'hello'` で申告させる（`MOTION_M0_INVENTORY.md` §4）。
-- 道具の名前の頭（接頭辞）と、Motion がどのカテゴリに入るかは運営者の判断（§12 D2）。下では仮に `motion_` と書く。
-- 本人・利用権・委任は土台が確かめる。AI と一緒に動かす機能は `owner_preview` を持つ人のもの。
-- 手順（ガイド）は中継が持ち、道具と一緒に新しくなる。AI に配る Skill は入口だけにする（`mapping-drive` と同じ形）。
-- 能力の答え（何ができて、なぜ止まったか）は、アプリのコードから作る（`monitoring_capabilities` と同じ形）。
+- 入口もコネクタも部屋も増やさない。VANOS は TUNER のタブなので、AI は今の `mapping` の部屋で TUNER のタブと話す。道具の頭は `mapping_` のまま（D2 は要らなくなった）。
+- TUNER の道具は中継のコードに書かれている（`ledger: 'code'`、`bridge/src/mcp.ts` の 29 の道具）。VANOS の道具を足すのは、中継の `mcp.ts` と手順 `bridge/src/guide.ts`、TUNER のタブの側（`lib/bridge/`）の三か所を同じ仕事で直すこと。中継のデプロイは運営者が決める。
+- 道具の名前は分類の表の一行から作る決まり（`bridge/src/apps.ts`、`names.test.mjs`）に従い、`mapping_vanos_…` とする。タブの側の名前は TUNER の今の形に合わせる。
+- 本人・利用権・委任は土台が確かめる。AI と一緒に動かす機能は `owner_preview` を持つ人のもの（MESH で MOROMI を仕込んでサインインした人）。
+- 手順は中継の `mapping_guide` に VANOS の topic を足して書く。AI に配る Skill は入口だけ（`mapping-drive`）。
+- できること・止まった理由は、アプリのコードから作り、`mapping_status` と道具の答えで返す。
 
 ---
 
-## 5. TUNER と同じ機能（Motion に要るもの）
+## 5. TUNER と同じ機能（VANOS の作業が使うもの）
 
-TUNER の公開のブランチで確かめた一覧。ACW 版のブランチにはこのほかに CO-WORK、OBSERVE、DASH、Matrix の道具がある（M0 で手元のコードと突き合わせる）。
+VANOS は TUNER の中の作業なので、下は全部そのまま使う。M0 で ACW 版のコードと突き合わせた（`MOTION_M0_INVENTORY.md` §2）。
 
-| 機能 | TUNER のどこ | Motion のどこで使うか |
+| 機能 | TUNER のどこ | VANOS のどこで使うか |
 |---|---|---|
-| 免責 | `DisclaimerDialog` | 最初 |
+| 免責 | `DisclaimerDialog` | 最初。カム角の指令が DME のリミッタを通らないことを、VANOS の作業を選んだときに足して出す |
 | 接続、つなぎ直し、切断 | `useDmeLink`、`lib/dme-link` | 全部 |
 | DME の同一性 | `DmeIdentityDialog`、`identity.ts` | 準備 |
 | BIN の読み取り、セッション（BASE／TUNED／CSL 0401 REF）、一覧、保存 | `useBinaryFile`、`useSessionDb`、`SessionList` | 準備。往復ごとにセッションが増える |
@@ -534,47 +544,44 @@ TUNER の公開のブランチで確かめた一覧。ACW 版のブランチに�
 | WRITE / RESTORE マニフェスト | `WriteManifest.tsx` | 準備、手順 2・3、仕上げ |
 | フラッシュ（消去 → 書き込み → 読み返し）、チェックサム | `webSerialDmeLink.ts`、`lib/checksum` | 同上 |
 | フラッシュの回数 | `FlashCounterResetDialog`、`flashCounter.ts` | 往復で書き込みが増えるので、準備と書き込みの確認に出す |
-| VE の記録と補正（使えるサンプルの決まり、遅れの補正、収束、暖機表） | `log-engine`、`ve-calculator` | 手順 0・3 |
+| VE の記録と補正（使えるサンプルの決まり、遅れの補正、収束、暖機表） | `log-engine`、`ve-calculator` | 手順 0 の使えるサンプル、手順 3（VE の作業） |
+| ALPHA-N の合流点 | `writtenVeGrid`、`composeVeGrid` | 手順 2 の `kf_rf_soll`（D4） |
 | RF KORR | `ve-calculator/rfKorr*`、`egtTables.ts` | `rf_korr` が効く状態かの判定と、増量の大きさ |
 | ログの絞り込み、除いた理由の集計 | `FilterConfigPanel`、`DropCensus` | 全部 |
 | BIN のダウンロード（`Tune_`／`Base_`） | `download.ts` | 書く前の控え |
-| 練習用のリンク | `mockDmeLink`、`mockDrive` | 全部 |
-| 機能ステージ（本番に出さないものを閉じる） | `features.ts` | Motion の出し方（§12 D6） |
-| CALIBRATION（目録の項目を見る・変える。VANOS マップを含む） | `components/calibration/`、`lib/calibration/edits.ts` | 手順 2 の VANOS の書き込み（§3.6） |
-| CO-WORK のノート、SYNC | `useNotebook`、`CoworkPanel`、`useSessionSync` | 車の AI と PC の AI が同じノートを読む（§3.2） |
+| 練習用のリンク | `mockDmeLink`、`mockDrive` | 全部。カム角の指令にも練習の答えを足す |
+| 機能ステージ | `features.ts` | VANOS のタブを `experimental` で出す |
+| CALIBRATION（目録の項目を見る・変える。VANOS マップを含む） | `components/calibration/`、`lib/calibration/edits.ts` | 手順 2 の VANOS マップ（§3.6） |
+| CO-WORK のノート、SYNC | `useNotebook`、`CoworkPanel`、`useSessionSync` | 車の AI と PC の AI が同じノートを読む（§3.2）。記録の送り先（D5） |
 
-確かめた（M0、0.5）：VANOS の学習値は TUNER の学習値リセットに含まれない（`TUNE_ADAPTATION_CLEAR` は mask1 `0x07`。VANOS は `VANOS_ADAPTATION_CLEAR` `0x40` で別に消す）。RF GATE は廃止で、古い BIN の値を読むだけ。TUNER にはカム角の直接指令が無い（`CSL_Simulator` にだけ在る）。
+確かめた（M0、0.5）：VANOS の学習値は TUNER の学習値リセットに含まれない（`TUNE_ADAPTATION_CLEAR` は mask1 `0x07`。VANOS は `VANOS_ADAPTATION_CLEAR` `0x40` で別に消す）。RF GATE は廃止で、古い BIN の値を読むだけ。TUNER にはカム角の直接指令が無い（`CSL_Simulator` にだけ在る。§4.2 で持ち込む）。
 
 ---
 
 ## 6. Matrix の道具（案）
 
-読む（`.read`）と動かす（`.control`）を分ける。TUNER を土台にするので、`mapping_*` に在る道具（状態、いまの数秒、セッション、保存、キャリブレーションの値、CO-WORK）は同じ形で持ち、下は Motion が足す・変える分。
+読む（`.read`）と動かす（`.control`）を分ける。今の `mapping_` の道具（状態、いまの数秒、記録の開始と停止、印・言葉・分かったこと、表示、セッション、保存、CALIBRATION、CO-WORK、SYNC）は同じ形で使い、答えに VANOS の中身を足す。下は VANOS で足す・変える分。
 
 | 道具 | 種類 | いつ | 何をするか |
 |---|---|---|---|
-| `motion_guide` | 読む | いつでも | 手順。トピック：drive、prepare、step0、step1、step2、step3、loop、summary、trouble |
-| `motion_capabilities` | 読む | いつでも | できること、止まる理由の一覧、画面だけですること |
-| `motion_status` | 読む | いつでも | 端末、リンク、セッション、いまの手順、記録中か、指令中の角度と実角、止まった理由、見積もりファイルの版 |
-| `motion_coverage` | 読む | いつでも | 走れた領域、走り方の傾向、今回できる検証、今回はできないもの、提案。設定ごとに、いまの走り方であと何本か |
-| `motion_moment` | 読む | いつでも | 「いまの」「さっきの」数秒 |
-| `motion_compare` | 読む | いつでも | セルごとの三つの数と、見積もりとの比 |
-| `motion_summary` | 読む | いつでも | 試験結果のまとめ（§9） |
-| `motion_runs` | 読む・動かす | いつでも | 走行の一覧。ドライバーの言葉で、走行を「除いた」にする・戻す（消さない） |
-| `motion_display` | 動かす | いつでも | 画面に何を出すかを切り替える |
-| `motion_start_log`・`motion_stop_log` | 動かす | いつでも | 記録の開始と停止。停止は読み返して「はい」を聞いてから |
-| `motion_mark`・`motion_note`・`motion_finding` | 動かす | いつでも | 手順の印、ドライバーの言葉、分かったこと・問い・「PC で確かめること」 |
-| `motion_plan` | 動かす | 停車中 | 手順 1 の計画を置く・直す。構えるのは §12 D1 の決まりに従う |
-| （D1）計画の次の段へ進める | 動かす | 走行中も | ドライバーが声で「次へ」と言ったときだけ。構えた計画の次の段に進めるだけで、角度は選ばない。読み返さない（走行中に会話を増やさない）。条件が揃うまでアプリは送らない |
-| `motion_cam_stop` | 動かす | いつでも | カム角の指令を止めて DME のマップに戻す。読み返さずにすぐ |
-| `motion_log_channels` | 動かす | 停車中 | ゆっくり読む項目を足す・外す。周期の見込みを返す |
-| `motion_estimates` | 読む・動かす | 停車中 | 見積もりファイルの版の一覧、取り込み、切り替え |
-| `motion_adaptations` | 読む・動かす | 停車中 | 学習値を読む。リセットは、何が消えるかを読み返して「いいよ」を聞いてから（MONITORING の表の「学習値のリセット」と同じ扱い） |
-| `motion_stage` | 動かす | 停車中 | 入れるセルとパッチの入・切をマニフェストに置く。書き込みは始めない |
+| `mapping_guide` の topic `vanos` | 読む | いつでも | VANOS の手順。小見出し：prepare、step0、step1、step2、step3、loop、summary、trouble |
+| `mapping_status`（足す） | 読む | いつでも | いまの作業と手順、指令中の角度と実角、止まった理由、見積もりファイルの版 |
+| `mapping_vanos_coverage` | 読む | いつでも | 走れた領域、走り方の傾向、今回できる検証、今回はできないもの、提案。設定ごとに、いまの走り方であと何本か |
+| `mapping_vanos_compare` | 読む | いつでも | セルごとの三つの数と、見積もりとの比 |
+| `mapping_vanos_summary` | 読む | いつでも | 試験結果のまとめ（§9） |
+| `mapping_vanos_runs` | 読む・動かす | いつでも | 走行の一覧。ドライバーの言葉で、走行を「除いた」にする・戻す（消さない） |
+| `mapping_vanos_plan` | 動かす | 停車中 | 手順 1 の計画の案を置く・直す。構えるのは人が画面で（D1） |
+| `mapping_vanos_next` | 動かす | 走行中も | ドライバーが声で「次へ」と言ったときだけ。構えた計画の次の段に進めるだけで、角度は選ばない。読み返さない（走行中に会話を増やさない）。条件が揃うまでアプリは送らない（D1） |
+| `mapping_vanos_stop` | 動かす | いつでも | カム角の指令を止めて DME のマップに戻す。読み返さずにすぐ |
+| `mapping_vanos_estimates` | 読む・動かす | 停車中 | 見積もりファイルの版の一覧、取り込み、切り替え |
+| `mapping_vanos_adaptations` | 読む・動かす | 停車中 | 学習値を読む。リセットは、何が消えるかを読み返して「いいよ」を聞いてから（MONITORING の表の「学習値のリセット」と同じ扱い） |
+| `mapping_vanos_stage` | 動かす | 停車中 | 書くセルとパッチの入・切をマニフェストに置く。書き込みは始めない（`mapping_calibration_edit` と同じ扱い） |
+
+ゆっくり読む項目は今の `mapping_ram` を使う。
 
 無いもの：書き込み、フラッシュ、新しいケーブルの許可、角度を選んで送る道具（D1：走行中に AI ができるのは、構えた計画の次の段へ進めることと止めることだけ）。
 
-声の決まりは `mapping_guide` の前提・話し方・言わないことをそのまま引き継ぐ（結論を一文目に、数字は丸めて単位を付ける、画面を押させない、踏む量や速度を言わない、「いつ」ではなく「どこを狙って何を保つか」）。頼まれた変更はその言葉が「はい」。読み返すのは、何かを失うときと、部品を動かす・消すとき。
+声の決まりは `mapping_guide` の前提・話し方・言わないことをそのまま使う（結論を一文目に、数字は丸めて単位を付ける、画面を押させない、踏む量や速度を言わない、「いつ」ではなく「どこを狙って何を保つか」）。頼まれた変更はその言葉が「はい」。読み返すのは、何かを失うときと、部品を動かす・消すとき。
 
 ---
 
@@ -584,12 +591,12 @@ TUNER の公開のブランチで確かめた一覧。ACW 版のブランチに�
 
 ```mermaid
 flowchart TD
-  ST["STARTUP<br/>接続・セッション・見積もりファイル・事前の確認"]
-  B["BASELINE<br/>手順 0：走って記録し、できる検証を出す"]
-  CT["CAM TEST<br/>手順 1：カム角を指令して比べる"]
-  CH["CHANGE<br/>手順 2：書くセルの確認と書き込み"]
-  TU["TUNE<br/>手順 3：記録と補正"]
-  RS["RESULT<br/>成績表とまとめ"]
+  ST["STARTUP（TUNER）<br/>接続・セッション・パッチ・学習値・見積もりファイル"]
+  B["VANOS / BASELINE<br/>手順 0：走って記録し、できる検証を出す"]
+  CT["VANOS / CAM TEST<br/>手順 1：カム角を指令して比べる"]
+  CH["VANOS / CHANGE<br/>手順 2：書くセルの確認 → WRITE（人）"]
+  TU["VE の作業（TUNER）<br/>手順 3：記録と補正 → WRITE（人）"]
+  RS["VANOS / RESULT<br/>成績表とまとめ"]
   ST -->|"確認が全部通る"| B
   B -->|"できる検証の一覧ができる"| CT
   CT -->|"比べ終わる"| CH
@@ -603,32 +610,28 @@ flowchart TD
   RS -->|"仕上げ：PATCH を外して書く"| END["終わり"]
 ```
 
-図の元は `docs/motion/screens.mmd`、画像は `docs/motion/screens.png`。矢印は、ハブのリングが出す「次の一手」の流れ。タブは、中身があるものならいつでも開ける（TUNER のタブと同じ。順番を強制しない）。タブの名前は案で、決めるのは運営者。
+図の元は `docs/motion/screens.mmd`、画像は `docs/motion/screens.png`。矢印は、ハブのリングが出す「次の一手」の流れ。VANOS のタブの中の四つ（BASELINE、CAM TEST、CHANGE、RESULT）は、中身があるものならいつでも開ける（順番を強制しない）。
 
-### 7.2 タブと三つの窓
+### 7.2 VANOS のタブと三つの窓
 
-窓の呼び名は MAIN・MULTI・HUB（`tsunagi-m-design` §5.12）。どのタブでも、セルには同じ三つの数（いまの表、見積もり、車 ＝ 表 × λ フィードバック）を出す。
+窓の呼び名は MAIN・MULTI・HUB（`tsunagi-m-design` §5.12）。どこでも、セルには同じ三つの数（いまの表、見積もり、車 ＝ 表 × λ フィードバック）を出す。STARTUP・LOG・CALIBRATION と VE の作業のタブは TUNER のまま。
 
-| タブ | MAIN | MULTI | ハブのリング |
+| VANOS の中 | MAIN | MULTI | ハブのリング |
 |---|---|---|---|
-| STARTUP | セッションの一覧、見積もりファイルの版、事前の確認の行（BIN の照合、パッチ 3 つ、学習値、VANOS の学習、`rf_korr`、水温・油温、フラッシュの回数） | 照合で違ったセルのマップ | CONNECTION → READ → 確認が通らなければその理由（「PATCH を入れる」「学習値をリセット」） |
 | BASELINE | 走れた領域のマップ（セルごとの使えるサンプルの数と、続けて居られた秒数）。今回できる検証、今回はできないもの、提案の一覧 | 回転数に対する λ フィードバックの線と、見積もりの幅。ギアごとの、通った回転数の幅と速さ | LOG ⇄ STOP |
 | CAM TEST | 設定 × 回転数の幅の表（使えるサンプルの数。値ではない）、計画の段 | 純正の角度との差と、見積もりの差を重ねた線。指令の角度と実角 | アイドルの確認 → ARM（計画を構える）→ 実行中は STOP |
-| CHANGE | 変わるセルの一覧（前、後、差、根拠が手順 1 か見積もりか） | マップの面（前と後） | WRITE（マニフェストに ON の行があるときだけ）→ 書いたあとは RESET ADAPT |
-| TUNE | TUNER の VE の見え方（いまの表、λ フィードバック、補正後、差、使ったログ）を切り替えて出す | TUNER の VE のグラフ | LOG ⇄ STOP → WRITE |
+| CHANGE | 変わるセルの一覧（前、後、差、根拠が手順 1 か見積もりか） | マップの面（前と後） | WRITE（マニフェストに ON の行があるときだけ）→ 書いたあとは RESET ADAPT → VE の作業へ |
 | RESULT | 成績表（見積もりの比、車の比、車 ÷ 見積もり、分類） | 回転数に対する二本の線。版ごとの成績 | 次の一手（次の角度へ／PC へ送る／仕上げ） |
 
-HUB の窓：状態の行（リンク、DME、セッション、見積もりファイルの版）、予約した通知の行、ハブのリング、サブアクション、その下に WRITE / RESTORE マニフェスト。右上に練習（PRACTICE）。900 px 未満は一度に一枚で、フッタと M メニューは家族の形（`tsunagi-m-mobile`）。ナビ（683 × 400 ほど）で使う。
+STARTUP には、VANOS の作業のときだけ確認の行を足す（見積もりファイルの版と照合、VANOS の学習、`rf_korr`、水温・油温）。HUB の窓の状態の行に見積もりファイルの版を足す。ほかは TUNER の HUB のまま（予約した通知、ハブのリング、サブアクション、WRITE / RESTORE マニフェスト、練習）。900 px 未満は一度に一枚で、フッタと M メニューは家族の形（`tsunagi-m-mobile`）。ナビ（683 × 400 ほど）で使う。
 
 ### 7.3 ダイアログ
 
+TUNER のもの（免責、DME の同一性、学習値リセット、書き込み）はそのまま使う。VANOS で足すのは三つ。
+
 | ダイアログ | どこから | 中身 |
 |---|---|---|
-| 免責 | 最初 | TUNER と同じ。カム角の指令が DME のリミッタを通らないことを足す |
-| DME の同一性 | STARTUP | TUNER と同じ |
 | 照合の不一致 | STARTUP | 車の BIN と見積もりファイルの前提が違うセル。進めない |
-| 学習値リセット | STARTUP、書き込みのあと | 読む → 見せる → 確認 → 消す → 読み返す。消している間は閉じられない |
-| 書き込み | STARTUP（パッチ）、CHANGE、TUNE、RESULT（仕上げ） | 確認（何バイトをどこへ、何が戻せないか）→ 進行（閉じられない）→ 読み返し |
 | 計画を構える | CAM TEST | 何を、どの幅で、どの順に、止める条件は何か。排気温度の上限をここで決める |
 | 止まった理由 | CAM TEST | どの条件に、どの設定で当たったか。次の一手 |
 
@@ -686,7 +689,7 @@ DS2 のブロック 3・19・35 を、毎サンプル順に読む。
 
 - 端末の中：セッション（IndexedDB）。5 秒ごとに足し、ブラウザが落ちても残る。
 - クラウド：SYNC（持ち主だけ）。CO-WORK のノートも同じ所。
-- 研究の置き場所：PC で SYNC から取り込み、`OpenWAM-data/active/motion_<目的>_<日付>/` に一本ずつ足す。上書きしない。REPORT.md（目的・担当・実行 ID）、生の記録、見積もりファイルの版、まとめを作ったスクリプトを一緒に置く。
+- 研究の置き場所：PC で SYNC から取り込み、`OpenWAM-data/active/vanos_<目的>_<日付>/` に一本ずつ足す。上書きしない。REPORT.md（目的・担当・実行 ID）、生の記録、見積もりファイルの版、まとめを作ったスクリプトを一緒に置く。
 - 失敗した走行、除いた走行も記録する。どこまで進み、何で止まったかを、文をそのまま残す（`tsunagi-m-link` §15）。
 - いまの `vanos-collector` をどうするかは運営者の判断（§12 D5）。
 - 送るもの・保存するものが変わるので、実装の前にプライバシーポリシーを直す（`tsunagi-m-docs-sync`）。VIN は AI に渡さない。
@@ -695,7 +698,7 @@ DS2 のブロック 3・19・35 を、毎サンプル順に読む。
 
 ## 9. 試験結果のまとめ
 
-`motion_summary` と RESULT のタブは、同じ一つの計算から出す。
+`mapping_vanos_summary` と VANOS の RESULT は、同じ一つの計算から出す。
 
 | 段 | 中身 |
 |---|---|
@@ -777,7 +780,7 @@ DS2 のブロック 3・19・35 を、毎サンプル順に読む。
 | 薄い側 | λ 積分器 1.15 で中止。1 回に動かす幅は、幅の中の全部の回転数で見積もり 10 % 以内。表を変えずに進めるのは +15 % まで |
 | 熱とノック | 排気温度の上限は走る前に決めて画面の上に常に出す。点火時期が基準より 4 度遅れたらその設定を捨てる |
 | `rf_korr` | 効いているかどうかを BIN から読み、効いていないなら「DME の増量の守りは無い」と画面に出す |
-| 止める | 中止のボタン、`motion_cam_stop`、タブを閉じる、リンクが落ちる、のどれでも同じ所に着く。どれだけ速く戻るかは、アイドルの確認で測った値を画面に出す |
+| 止める | 中止のボタン、`mapping_vanos_stop`、タブを閉じる、リンクが落ちる、のどれでも同じ所に着く。どれだけ速く戻るかは、アイドルの確認で測った値を画面に出す |
 | 書き込み | 道は一本。機器に触る前に検証。途中のキャンセルを受けない。VANOS だけを書かない。書いたあと学習値をリセット |
 | ケーブル | 掴めるのは一つのアプリ。TUNER・MONITORING・ランチャーとの取り合いは、切り替えの道具で渡す |
 | 練習 | 明示して選ぶ練習用のリンクで、準備から仕上げまでをケーブル無しで通せる。カム角の指令と書き込みは、機器を模したシミュレータに対する試験で固定する（`tsunagi-m-link` §24） |
@@ -788,13 +791,13 @@ DS2 のブロック 3・19・35 を、毎サンプル順に読む。
 
 | 段 | 作るもの | 終わりの条件 |
 |---|---|---|
-| M0 | 棚卸し。TUNER の ACW 版・MONITORING・中継のコードと §5・§6 を突き合わせる。束ねるもの、写しのまま残すものの一覧。§12 の判断を運営者に訊く | 一覧が `docs/` に在り、運営者が D0〜D8 に答えた。コードは変えない |
-| M1 | TUNER を土台として束ねた殻。見積もりファイル（Schema、書き出すスクリプト、読む側の検査、版） | TUNER の機能（§5）が、練習用のリンクで Motion の中から全部動く。いまの確定したセルから見積もりファイルの第 1 版が出る |
+| M0 | 棚卸し。TUNER の ACW 版・MONITORING・中継のコードと §5・§6 を突き合わせる。§12 の判断を運営者に訊く | 一覧が `docs/` に在り、運営者が D0〜D8 に答えた（2026-12-18、済み）。コードは変えない |
+| M1 | TUNER の VANOS の作業の殻（`MODE_TABS` の行、機能 `vanos`、`process: 'VANOS'` と記録の形、空の VANOS のタブ）。見積もりファイル（Schema、書き出すスクリプト、読む側の検査、版） | ACW 版で VANOS の作業を選べ、STARTUP・LOG・CALIBRATION が練習用のリンクで動く。本番の版には出ない（`verify:features`）。いまの確定したセルから見積もりファイルの第 1 版が出る |
 | M2 | 準備と手順 0。照合、記録（§8）、走れた領域と走り方の傾向、今回できる検証の一覧、提案、まとめ、走行を除く・足す | 練習用のリンクで通る。車で 1 本記録し、`OpenWAM-data` に足せる。いつもの道の記録から、できる検証の一覧と積分器の速さが出る |
-| M3 | Matrix の道具（読む側と、記録・表示・印・走行の除外）とガイド、CO-WORK のノート | 声で、状態・いまの数秒・あと何本・まとめが聞ける。「PC で確かめること」がノートに残り、PC のセッションから読める |
-| M4 | 計算し直しのループ。記録を PC の置き場所へ、§10 のスクリプト、見積もりファイルの次の版、版ごとの成績 | 手順 0 の記録から第 2 版が出て、Motion が取り込める |
-| M5 | 手順 1。アイドルの三つの確認、計画、ランプ、幅、止める条件 | シミュレータに対する試験で、止める条件がどれも発火する。車でアイドルの確認が通る。そのあとで部分負荷の 1 設定 |
-| M6 | 手順 2・3 と仕上げ。マニフェストの行、差分の表示、成績表 | 書き込みの列がシミュレータの試験で固定されている。束ねたフラッシュのコードが TUNER の固定したコミットと同じであることを検査が言う |
+| M3 | Matrix の道具（`mapping_vanos_` の読む側と走行の除外、`mapping_status` に足す分）と `mapping_guide` の topic `vanos`、CO-WORK のノート | 声で、状態・いまの数秒・あと何本・まとめが聞ける。「PC で確かめること」がノートに残り、PC のセッションから読める |
+| M4 | 計算し直しのループ。記録を PC の置き場所へ、§10 のスクリプト、見積もりファイルの次の版、版ごとの成績 | 手順 0 の記録から第 2 版が出て、VANOS のタブが取り込める |
+| M5 | 手順 1。カム角の指令の持ち込み（§4.2）、門、アイドルの三つの確認、計画、ランプ、幅、止める条件、`mapping_vanos_next`・`mapping_vanos_stop` | シミュレータに対する試験で、止める条件がどれも発火する。車でアイドルの確認が通る。そのあとで部分負荷の 1 設定 |
+| M6 | 手順 2・3 と仕上げ。ALPHA-N の合流点の種（D4）、CALIBRATION の VANOS マップ、差分の表示、成績表。MOTION（シミュレーター）の車の画面を外す（D3） | 書き込みの列がシミュレータの試験で固定されている。VANOS のセルと `kf_rf_soll` が一つの `buildImage` を通る |
 
 M5 と M6 の車での最初の一回は、運営者が居るときに行う。
 
@@ -936,5 +939,6 @@ TUNER では VE の導出が `kf_rf_soll` に書くのは `writtenVeGrid`（`com
 | 0.3 | 2026-12-18 | 手順 0 の向きを逆にした（運営者の指摘）。先に狙うセルを決めて走らせるのではなく、先にいつもの道を走ってもらい、走れた領域と走り方の傾向から「今回できる検証」を出す。足りない所は督促ではなく、走れた領域の隣への提案にする（§3.1 の図、§3.2、§3.4、§3.5、§7）。「証拠」を「使えるサンプル」に書き換えた。公開する方向を §2 に入れ、D8 を足した |
 | 0.4 | 2026-12-18 | 場面ごとの会話の流れの図を 6 枚足した（§3.9）。ユーザーの言葉、AI の答えと振る舞い、場所（ナビ／PC）を描く形（運営者の指定） |
 | 0.5 | 2026-12-18 | M0 の棚卸し（`MOTION_M0_INVENTORY.md`）でコードと突き合わせて直した。パッチは PATCH・WOT TH・K HOLD の三つ（RF GATE は廃止）。VANOS の学習は TUNER のリセットで消えず、カムのテストの前に一度だけ消す（§3.3、§3.5）。VANOS マップは CALIBRATION の目録に在る（§3.6、§5）。TUNER の画面は page.tsx 一枚で、束ねられるのは `lib/` と hook まで（§4.1、D0 の推しを B に）。MONITORING の表に走行中に送る行は無い（§4.2、D1）。中継の部屋は一つのタブだけが答える（§4.4、D2）。`kf_rf_soll` に CALIBRATION の編集も書ける（D4）。全開の回転数の上がり方を 4 本の記録でギアに分けて測り直した（§8.3：3 速 約 490、4 速 約 280 rpm/秒） |
+| 0.6 | 2026-12-18 | D0〜D8 が全部決まった。§4〜§7 を TUNER ACW の VANOS の作業の形に書き直した：`MODE_TABS` に VANOS（STARTUP・VANOS・LOG・CALIBRATION）、手順 3 は VE の作業、持ち込むのはカム角の指令・走れた領域・見積もりファイルの読み取りの三つ、走行中のカム角の門は TUNER の側、道具は `mapping_vanos_…`（中継の `mcp.ts`・`guide.ts` とタブの側を同じ仕事で）、§7.1 の図を直した。§11.2 の M1・M3・M5・M6 を同じ形に |
 
-運営者は 0.4 の図（§3.9）を見て「OK」と言い、Claude Code への引き継ぎを指示した（2026-12-18）。§3.5・§8・§10 の中身は会話で案として出したもので、一つずつの「よい」は受けていない。§12 の D0〜D8 は未回答。引き継ぎの入口は `MOTION_HANDOVER.md`。0.5 の直しは、コードで確かめた事実に合わせたもので、運営者の「よい」はまだ受けていない。
+運営者は 0.4 の図（§3.9）を見て「OK」と言い、Claude Code への引き継ぎを指示した（2026-12-18）。§3.5・§8・§10 の中身は会話で案として出したもので、一つずつの「よい」は受けていない。§12 の D0〜D8 は 2026-12-18 に全部答えを受けた。引き継ぎの入口は `MOTION_HANDOVER.md`。0.5 の直しは、コードで確かめた事実に合わせたもので、運営者の「よい」はまだ受けていない。
