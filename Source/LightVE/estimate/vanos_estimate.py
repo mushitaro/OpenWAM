@@ -429,9 +429,16 @@ def build(name, made=None, run_jobs=None, quiet=False):
     moved = [cam for cam in CAMS if axes[cam][0] or axes[cam][1]]
     why = None
     if moved:
-        why = (f"この案は{'・'.join('吸気' if c == 'intake' else '排気' for c in moved)}のマップの回転数の軸を変える（"
-               + "、".join(f"{', '.join(map(str, axes[c][0]))} rpm を外し {', '.join(map(str, axes[c][1]))} rpm を入れる" for c in moved)
-               + "）。TUNER が書けるのは、車のいまの軸の上の値だけ。軸を書き換える機能はまだ無く、軸を書き換えた BIN を DME が正しく補間するかも確かめていない。")
+        change = (f"この案は{'・'.join('吸気' if c == 'intake' else '排気' for c in moved)}のマップの回転数の軸を変える（"
+                  + "、".join(f"{', '.join(map(str, axes[c][0]))} rpm を外し {', '.join(map(str, axes[c][1]))} rpm を入れる" for c in moved) + "）。")
+        if version <= 3:
+            # As versions 2 and 3 said it, before TUNER wrote axes; kept so they rebuild byte for byte.
+            why = change + "TUNER が書けるのは、車のいまの軸の上の値だけ。軸を書き換える機能はまだ無く、軸を書き換えた BIN を DME が正しく補間するかも確かめていない。"
+        else:
+            # The owner had axes written with their values (2026-12-18, TUNER a41d924). What still keeps
+            # this file's own angles off the car is the method: writes come from what the car measured.
+            why = ("このファイルの角度は、そのままは書かない。書くのは、手順 1 で車が保った段の角度から CHANGE が組む案だけ。" + change
+                   + "CHANGE はその表を新しい軸の上で作り直し、軸と値を一度に書く（運営者、2026-12-18）。軸を作り直すだけで動く目標の角度は、書く前に CHANGE が示す。")
     else:
         why = "この版は書く案（充填のセルごとのシミュレーション）を持たない。書くのは、手順 1 で測った結果から CHANGE が組む。"
 
