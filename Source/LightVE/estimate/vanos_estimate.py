@@ -55,7 +55,7 @@ angle again. The other cam stays at the car's angle. The expected change of a st
 that angle against the run at the car's angles, per setting and reverse-flow factor.
 """
 import concurrent.futures as cf
-import datetime, glob, hashlib, json, os, re, struct, subprocess, sys, threading, time
+import datetime, glob, hashlib, math, json, os, re, struct, subprocess, sys, threading, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.abspath(os.path.join(HERE, "..", "..", ".."))
@@ -259,8 +259,15 @@ def wsl(cmd):
 
 
 def run_kernel(exe, args):
-    o = wsl([exe, "quiet", *args.split()])
-    line = next((l for l in o.stdout.splitlines() if l.startswith("RESULT")), None)
+    # wsl.exe itself sometimes fails to start a process when many start at once (Wsl/Service
+    # E_UNEXPECTED or 0x8007274c, in UTF-16, all jobs in the same second): that is not the kernel's
+    # answer, so try again a few times before recording an error.
+    for attempt in range(4):
+        o = wsl([exe, "quiet", *args.split()])
+        line = next((l for l in o.stdout.splitlines() if l.startswith("RESULT")), None)
+        if line is not None or "W\x00s\x00l\x00/" not in (o.stderr + o.stdout):
+            break
+        time.sleep(5 + 10 * attempt)
     r = {"args": args, "utc": time.strftime("%Y%m%dT%H%M%S", time.gmtime()), "by": "vanos_estimate.py --run-missing"}
     if line is None:
         r["error"] = (o.stderr or o.stdout).strip()[-300:]
@@ -308,6 +315,114 @@ def run_missing(req, runs, missing, folder, jobs):
     print(f"{len(res)} runs in {time.time() - t0:.0f} s, {len(bad)} failed or not converged")
     if bad:
         raise SystemExit("runs failed: " + json.dumps(bad[:3]))
+
+
+# ── the step-1 test, made from every computed cell (version 5 on; owner 2026-12-21) ─────────────
+
+def auto_cells(T, R, settings, car, maps, need, pct, rows):
+    """Every computed (rpm, RO) where the proposal moves a cam by a degree or more becomes a test cell
+    for that cam (the other cam stays on the car's map, as the car is commanded): steps from the car's
+    angle toward the proposal's, 5 degrees apart, with an angle put in between wherever one step would
+    change the air by more than max_step_pct (lowest or highest calculation), never more than
+    max_deg from the car's map and never past +max_total_pct in total. Where it stops short of the
+    proposal, the cell says why. Part load first: the cells come in the order of the results' RO. Wide open is
+    the RO 100 row only (not 85). The last test step is the proposal's own angle, a whole degree that
+    does not go past it; a proposal that moves both cams gives two cells, one for each (the review,
+    2026-12-21). Back to the car's angle at the end in one go is outside the 10 % rule."""
+    A = T["auto"]
+    step_deg, max_deg = A["step_deg"], A["max_deg"]
+    max_step, max_total, min_move = A["max_step_pct"], A["max_total_pct"], A["min_move_deg"]
+    rpms = [r for r in R["rpm"] if A["rpm_min"] <= r <= A["rpm_max"]]
+    cells, dropped = [], []
+    full = float(A["full_ro"])
+    for ro in R["ro"]:
+        ro = float(ro)
+        if ro in A.get("skip_ro", []):
+            continue
+        for rpm in rpms:
+            i = R["rpm"].index(rpm)
+            ca = {k: angle(car[k], rpm, ro) for k in CAMS}
+            # The cell must be one the results computed, for every setting, at reverse flow 1.0.
+            if not all(any(r["setting"] == s and r["reverse_flow"] == 1.0 and r["ro"] == ro
+                           and r["proposal_gain_pct"][i] is not None for r in rows) for s in settings):
+                continue
+            for cam in CAMS:
+                prop = angle(maps[cam], rpm, ro)
+                delta = prop - ca[cam]
+                if abs(delta) < min_move:
+                    continue
+                sign = 1 if delta > 0 else -1
+                reach = min(abs(delta), max_deg)
+                other = "exhaust" if cam == "intake" else "intake"
+
+                def air(a):
+                    at = dict(ca, **{cam: a})
+                    return {(s, v): need(s, v, rpm, ro, at["intake"], at["exhaust"]) for s in settings for v in T["reverse_flow"]}
+                ref = air(ca[cam])
+
+                def against(x, y):
+                    """Per calculation, x's air against y's in %, or None while a run is missing."""
+                    if any(x[k] is None or y[k] is None for k in x):
+                        return None
+                    return {k: pct(x[k], y[k]) for k in x}
+
+                # 5-degree marks toward the proposal, ending on the proposal's own angle (or max_deg
+                # from the car's), as a whole degree that never goes past it.
+                far = ca[cam] + sign * reach
+                end = math.floor(far + 1e-9) if sign > 0 else math.ceil(far - 1e-9)
+                marks = [round(ca[cam] + sign * d) for d in range(step_deg, int(reach) + 1, step_deg)]
+                marks = [a for a in marks if (a - end) * sign < 0] + [end]
+                steps, why, prev_a, prev = [], None, ca[cam], ref
+                todo = [a for a in marks if abs(a - ca[cam]) >= 0.5]
+                if not todo:
+                    why = f"提案（{prop:g}）は車の角度（{ca[cam]:g}）と、表示の 1 度の刻みでは同じ"
+                while todo:
+                    a = todo[0]
+                    here = air(float(a))
+                    tot, jump = against(here, ref), against(here, prev)
+                    if tot is None or jump is None:
+                        why = "計算が足りない（missing_runs）。足りない計算を流すと続きが出る"
+                        break
+                    if max(abs(v) for v in jump.values()) > max_step:
+                        mid = round((prev_a + a) / 2)
+                        if mid in (round(prev_a), a):
+                            why = (f"{prev_a:g} から {a:g} の 1 度で、空気が {max_step:g} % を超えて変わる。"
+                                   f"間に置ける角度が無いので、ここで止めた")
+                            break
+                        todo.insert(0, mid)
+                        continue
+                    if max(tot.values()) > max_total:
+                        why = (f"{a:g} では、車の角度からの空気の変化が最大 {max(tot.values()):+.1f} % で、"
+                               f"+{max_total:g} % を超える。その手前で止めた")
+                        break
+                    by = [{"setting": s, "reverse_flow": v, "pct": tot[(s, v)]} for s in settings for v in T["reverse_flow"]]
+                    steps.append({"angle_display": float(a), "role": "test", "expected": {
+                        "min_pct": min(b["pct"] for b in by), "max_pct": max(b["pct"] for b in by),
+                        "how": (f"{rpm:,} rpm・開度 {ro:g} %。{JA[cam]}を {ca[cam]:g} から {float(a):g} へ動かし、{JA[other]}は車のマップの {ca[other]:g} のまま。"
+                                f"設定 {'・'.join(settings)}、弁の逆流の係数 {'・'.join(f'{v:g}' for v in T['reverse_flow'])} の {len(by)} 通りの計算の幅。"
+                                f"前の段からの変化は {min(jump.values()):+.1f}〜{max(jump.values()):+.1f} %"),
+                        "by": by}})
+                    prev_a, prev = float(a), here
+                    todo.pop(0)
+                if why is None and abs(delta) > max_deg:
+                    why = (f"提案は車の角度から {delta:+g} 度。マップから {max_deg:g} 度より先は出さない"
+                           f"（提案の角度 {prop:g}）")
+                hold_min = A["hold_ro_min_full"] if ro >= full else round(ro - A["part_margin_ro"], 2)
+                cell = {"rpm": rpm, "ro": ro, "cam": cam, "hold_ro_min": hold_min,
+                        "hold": (T["hold"] if ro >= full else
+                                 A["hold_part"].format(ro=f"{ro:g}", lo=f"{hold_min:g}")),
+                        "car_angles": ca,
+                        "steps": [{"angle_display": ca[cam], "role": "reference", "expected": None}, *steps,
+                                  {"angle_display": ca[cam], "role": "reference", "expected": None}]}
+                # The schema has no field for why a cell stops short: it is said on its last step, and a
+                # cell with no step at all is said in the version's limits instead.
+                if not steps:
+                    dropped.append(f"{rpm:,} rpm・開度 {ro:g} %・{JA[cam]}（車 {ca[cam]:g}、提案 {prop:g}）：{why}")
+                    continue
+                if why:
+                    steps[-1]["expected"]["how"] += f"。この先は出さない：{why}"
+                cells.append(cell)
+    return cells, dropped
 
 
 # ── build ───────────────────────────────────────────────────────────────────────────────────────
@@ -389,7 +504,13 @@ def build(name, made=None, run_jobs=None, quiet=False):
 
     T = req["test"]
     cells = []
-    for c in T["cells"]:
+    auto_notes = []
+    if "auto" in T:
+        cells, dropped = auto_cells(T, R, settings, car, maps, need, pct, rows)
+        if dropped:
+            auto_notes = ["手順 1 の試験に入れなかった所（提案はカムを動かすが、最初の段から決まりを超える。"
+                          f"{len(dropped)} か所）：" + "／".join(dropped)]
+    for c in ([] if "auto" in T else T["cells"]):
         rpm, ro, cam = c["rpm"], float(c["ro"]), c["cam"]
         ca = {k: angle(car[k], rpm, ro) for k in CAMS}
         steps = [{"angle_display": ca[cam], "role": "reference", "expected": None}]
@@ -418,7 +539,10 @@ def build(name, made=None, run_jobs=None, quiet=False):
 
     if missing and run_jobs:
         run_missing(req, runs, missing, folder, run_jobs)
-        return build(name, made, None, quiet)
+        # The automatic test steps ask for the next angle only once the one before it is computed, so
+        # a pass can turn up new runs: build again with runs until nothing is missing (run_missing
+        # stops the build on any failed run, so this ends).
+        return build(name, made, run_jobs if "auto" in req["test"] else None, quiet)
 
     axes = {}
     for cam in CAMS:
@@ -474,7 +598,7 @@ def build(name, made=None, run_jobs=None, quiet=False):
                     "rpm": R["rpm"], "rows": rows},
         "test": {"what": T["what"], "move_max_ro": T["move_max_ro"], "cells": cells},
         "missing_runs": missing,
-        "limits": req.get("limits", []),
+        "limits": req.get("limits", []) + auto_notes,
     }
     import jsonschema
     jsonschema.validate(data, json.load(open(SCHEMA, encoding="utf-8")))
