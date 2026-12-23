@@ -5,12 +5,18 @@
  * Deliberately SEPARATE from the tuner deployment and its D1 (owner directive):
  * own Worker, own database (`vanos-sweeps`), own UPLOAD_TOKEN.
  *
+ * READ-ONLY since 2026-12-18 (operator, Motion design D5). VANOS records now go into TUNER's
+ * sessions and travel by TUNER's SYNC, which only the owner can send. This collector keeps what it
+ * already holds and takes nothing new: the upload token was baked into a public bundle, so with
+ * POST and DELETE open anyone holding that bundle could add records or erase the ones here.
+ * POST and DELETE answer 410 and touch nothing. Nothing is deleted.
+ *
  * Routes (all Bearer-token gated, fail-closed):
- *   POST   /sweeps            ingest one sweep recording (idempotent upsert on id)
  *   GET    /sweeps            list recordings (newest first, ?limit=N)
  *   GET    /sweeps/:id        one recording; ?format=csv returns the wide CSV
  *                             that CSL_Simulator/backend/scripts/analyze_vanos_sweep.py reads
- *   DELETE /sweeps/:id        remove a recording
+ *   POST   /sweeps            410 — no new records
+ *   DELETE /sweeps/:id        410 — records are kept
  *   OPTIONS *                 CORS preflight
  */
 export interface Env {
@@ -21,18 +27,13 @@ export interface Env {
 // ---------------------------------------------------------------------------
 // helpers (self-contained port of the tuner's _shared.ts patterns)
 // ---------------------------------------------------------------------------
-// D1 caps a single bound value at 1,000,000 bytes. A payload above that is
-// rejected deep in the D1 layer with an opaque error AFTER we have already
-// accepted, inflated and parsed it -- so cap below the limit and say so in a
-// 413 the driver can act on. (Same value the tuner's _shared.ts settled on.)
-const MAX_GZ_BYTES = 900_000;
 
 function corsHeaders(): Record<string, string> {
-  // Bearer auth (no cookies), so a wildcard origin is safe and lets the logger
-  // page POST from any host the owner serves it from.
+  // Bearer auth (no cookies), so a wildcard origin is safe. Reads only since
+  // 2026-12-18: the methods list no longer offers POST or DELETE to a browser.
   return {
     "access-control-allow-origin": "*",
-    "access-control-allow-methods": "GET, POST, DELETE, OPTIONS",
+    "access-control-allow-methods": "GET, OPTIONS",
     "access-control-allow-headers": "authorization, content-type",
   };
 }
@@ -76,26 +77,6 @@ function requireToken(request: Request, env: Env): Response | null {
     return bad("Unauthorized.", 401);
   }
   return null;
-}
-
-function decodeBase64(b64: string): Uint8Array {
-  const bin = atob(b64);
-  const out = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
-  return out;
-}
-
-function toBase64(bytes: Uint8Array): string {
-  let s = "";
-  const CHUNK = 0x8000;
-  for (let i = 0; i < bytes.length; i += CHUNK) {
-    s += String.fromCharCode(...bytes.subarray(i, i + CHUNK));
-  }
-  return btoa(s);
-}
-
-function isGzip(bytes: Uint8Array): boolean {
-  return bytes.length > 2 && bytes[0] === 0x1f && bytes[1] === 0x8b;
 }
 
 async function gunzipToText(bytes: Uint8Array): Promise<string> {
@@ -172,122 +153,7 @@ function samplesToCsv(samples: Array<Record<string, unknown>>): string {
 }
 
 // ---------------------------------------------------------------------------
-// ingest body
-// ---------------------------------------------------------------------------
-interface IngestBody {
-  id: string;
-  created_at?: number;       // ms epoch (client)
-  client_time?: string;
-  label?: string;
-  vin?: string;
-  decoder_version?: number;
-  achieved_hz?: number;
-  sigma_pct?: number;
-  n_settings?: number;
-  settings?: unknown;        // settings table / notes -> meta
-  meta?: unknown;            // free-form extras -> meta
-  app_build?: string;
-  samples_gz_b64: string;    // gzip(JSON array of sample objects), base64
-}
-
-async function gzipText(text: string): Promise<Uint8Array> {
-  const cs = new CompressionStream("gzip");
-  const stream = new Blob([text]).stream().pipeThrough(cs);
-  return new Uint8Array(await new Response(stream).arrayBuffer());
-}
-
-async function handleIngest(request: Request, env: Env): Promise<Response> {
-  let body: IngestBody;
-  try {
-    body = await request.json<IngestBody>();
-  } catch {
-    return bad("Body is not JSON.");
-  }
-  if (!body || typeof body.id !== "string" || !body.id.trim()) {
-    return bad("Missing id.");
-  }
-  if (typeof body.samples_gz_b64 !== "string" || !body.samples_gz_b64) {
-    return bad("Missing samples_gz_b64.");
-  }
-  let gz: Uint8Array;
-  try {
-    gz = decodeBase64(body.samples_gz_b64);
-  } catch {
-    return bad("samples_gz_b64 is not valid base64.");
-  }
-  if (!isGzip(gz)) return bad("samples_gz_b64 is not gzip data.");
-  if (gz.length > MAX_GZ_BYTES) {
-    // Name the actual numbers: "too large" alone leaves the driver guessing
-    // whether to shorten the run, drop a block, or stop trying.
-    return bad(
-      `samples_gz_b64 is ${(gz.length / 1024).toFixed(0)} KB compressed; the limit is `
-      + `${(MAX_GZ_BYTES / 1024).toFixed(0)} KB. Split the sweep into shorter runs.`,
-      413);
-  }
-
-  // Validate the payload actually parses, and derive summary columns server-side
-  // so the list view never lies about its blob.
-  let samples: Array<Record<string, unknown>>;
-  try {
-    const parsed = JSON.parse(await gunzipToText(gz));
-    if (!Array.isArray(parsed)) return bad("samples payload is not a JSON array.");
-    samples = parsed as Array<Record<string, unknown>>;
-  } catch {
-    return bad("samples payload is not valid gzipped JSON.");
-  }
-  const rpms: number[] = [];
-  for (const s of samples) {
-    const r = Number(sampleValue(s, "rpm"));
-    if (Number.isFinite(r) && r > 0) rpms.push(r);
-  }
-  const nSamples = samples.length;
-  const rpmMin = rpms.length ? Math.round(Math.min(...rpms)) : null;
-  const rpmMax = rpms.length ? Math.round(Math.max(...rpms)) : null;
-
-  let metaGz: Uint8Array | null = null;
-  if (body.settings !== undefined || body.meta !== undefined) {
-    metaGz = await gzipText(JSON.stringify({ settings: body.settings ?? null, meta: body.meta ?? null }));
-  }
-
-  const now = Date.now();
-  await env.DB.prepare(
-    `INSERT INTO vanos_sweeps
-       (id, created_at, synced_at, client_time, label, vin, decoder_version,
-        achieved_hz, sigma_pct, n_samples, n_settings, rpm_min, rpm_max,
-        app_build, meta_json_gz, samples_json_gz)
-     VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16)
-     ON CONFLICT(id) DO UPDATE SET
-       created_at=excluded.created_at, synced_at=excluded.synced_at,
-       client_time=excluded.client_time, label=excluded.label, vin=excluded.vin,
-       decoder_version=excluded.decoder_version, achieved_hz=excluded.achieved_hz,
-       sigma_pct=excluded.sigma_pct, n_samples=excluded.n_samples,
-       n_settings=excluded.n_settings, rpm_min=excluded.rpm_min,
-       rpm_max=excluded.rpm_max, app_build=excluded.app_build,
-       meta_json_gz=excluded.meta_json_gz, samples_json_gz=excluded.samples_json_gz`
-  ).bind(
-    body.id.trim(),
-    body.created_at ?? now,
-    now,
-    body.client_time ?? null,
-    body.label ?? null,
-    body.vin ?? null,
-    body.decoder_version ?? null,
-    body.achieved_hz ?? null,
-    body.sigma_pct ?? null,
-    nSamples,
-    body.n_settings ?? null,
-    rpmMin,
-    rpmMax,
-    body.app_build ?? null,
-    metaGz ? (metaGz.buffer as ArrayBuffer) : null,
-    gz.buffer as ArrayBuffer,
-  ).run();
-
-  return json({ ok: true, id: body.id.trim(), n_samples: nSamples, rpm_min: rpmMin, rpm_max: rpmMax });
-}
-
-// ---------------------------------------------------------------------------
-// list / fetch / delete
+// list / fetch
 // ---------------------------------------------------------------------------
 const LIST_COLS =
   "id, created_at, synced_at, client_time, label, vin, decoder_version, " +
@@ -351,13 +217,6 @@ async function handleGet(id: string, url: URL, env: Env): Promise<Response> {
   return json({ ok: true, sweep: { ...summary, meta, samples } });
 }
 
-async function handleDelete(id: string, env: Env): Promise<Response> {
-  const res = await env.DB.prepare(`DELETE FROM vanos_sweeps WHERE id = ?1`).bind(id).run();
-  const changes = (res.meta as { changes?: number } | undefined)?.changes ?? 0;
-  if (!changes) return bad("Not found.", 404);
-  return json({ ok: true, deleted: id });
-}
-
 // ---------------------------------------------------------------------------
 // router
 // ---------------------------------------------------------------------------
@@ -373,14 +232,20 @@ export default {
     if (!m) return bad("Not found.", 404);
     const id = m[1] ? decodeURIComponent(m[1]) : null;
 
+    // Answered before any database call, so neither can change what is stored.
+    if (request.method === "POST" || request.method === "PUT" || request.method === "PATCH") {
+      return bad("This collector no longer takes new records (2026-12-18). VANOS records go to TUNER's SYNC.", 410);
+    }
+    if (request.method === "DELETE") {
+      return bad("Records here are kept; this collector deletes nothing (2026-12-18).", 410);
+    }
+
     try {
       if (!id) {
-        if (request.method === "POST") return await handleIngest(request, env);
         if (request.method === "GET") return await handleList(url, env);
         return bad("Method not allowed.", 405);
       }
       if (request.method === "GET") return await handleGet(id, url, env);
-      if (request.method === "DELETE") return await handleDelete(id, env);
       return bad("Method not allowed.", 405);
     } catch (err) {
       return bad(`Internal error: ${err instanceof Error ? err.message : String(err)}`, 500);

@@ -2,11 +2,11 @@ sequenceDiagram
   box rgb(245,245,245) 車の中
     actor U as ドライバー（声と手）
     participant A as AI（スマホの音声チャット）
-    participant N as ナビ（Motion の画面）
+    participant N as ナビ（TUNER の VANOS）
     participant D as DME
   end
   box rgb(235,242,250) 家
-    participant P as PC（Motion の画面と計算）
+    participant P as PC（TUNER の VANOS と計算）
   end
   U->>A: 「記録を始めて」
   A->>N: 記録を始める
@@ -21,9 +21,9 @@ sequenceDiagram
   A-->>U: 読み上げ「記録を止めますか」
   U->>A: 「はい」
   A->>N: 記録を止める
-  Note over N: データ処理：成績表（見積もりの比、車の比、車 ÷ 見積もり）
+  Note over N: データ処理：成績表（シミュレーションの比、車の比、車 ÷ シミュレーション）
   A->>N: 画面を RESULT にする
-  A-->>U: 読み上げ「見積もりは 6 % 増、車は 4 % 増でした。向きは合い、大きさは少し小さいです」
+  A-->>U: 読み上げ「シミュレーションは 6 % 増、車は 4 % 増でした。向きは合い、大きさは少し小さいです」
   U->>A: 「補正を置いて」
   A->>N: 補正をマニフェストに置く
   U->>N: 画面で押す：WRITE、確認

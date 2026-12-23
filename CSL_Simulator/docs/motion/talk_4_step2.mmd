@@ -2,11 +2,11 @@ sequenceDiagram
   box rgb(245,245,245) 車の中
     actor U as ドライバー（声と手）
     participant A as AI（スマホの音声チャット）
-    participant N as ナビ（Motion の画面）
+    participant N as ナビ（TUNER の VANOS）
     participant D as DME
   end
   box rgb(235,242,250) 家
-    participant P as PC（Motion の画面と計算）
+    participant P as PC（TUNER の VANOS と計算）
   end
   Note over U,D: 停車中
   U->>A: 「今日の結果で、書くものを用意して」
