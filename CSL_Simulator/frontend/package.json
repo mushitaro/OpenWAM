@@ -10,7 +10,7 @@
     "deploy": "npm run build && wrangler pages deploy out --project-name csl-sim-m --branch master",
     "preview:pages": "npm run build && wrangler pages dev out",
     "check:ported": "node scripts/check-ported.mjs",
-    "test": "tsx lib/dme-link/decoders.test.ts && tsx lib/dme-link/vanosCommand.test.ts && tsx lib/sweep/sweep.test.ts && tsx lib/preflight/preflight.test.ts",
+    "test": "tsx lib/dme-link/decoders.test.ts && tsx lib/dme-link/vanosCommand.test.ts && tsx lib/sweep/sweep.test.ts && tsx lib/preflight/preflight.test.ts && tsx lib/motion/drivenRegion.test.ts",
     "test:capture": "tsx lib/dme-link/captureEvidence.test.ts"
   },
   "dependencies": {

@@ -1,10 +1,10 @@
 flowchart TD
-  ST["STARTUP<br/>接続・セッション・見積もりファイル・事前の確認"]
-  B["BASELINE<br/>手順 0：走って記録し、できる検証を出す"]
-  CT["CAM TEST<br/>手順 1：カム角を指令して比べる"]
-  CH["CHANGE<br/>手順 2：書くセルの確認と書き込み"]
-  TU["TUNE<br/>手順 3：記録と補正"]
-  RS["RESULT<br/>成績表とまとめ"]
+  ST["STARTUP（TUNER）<br/>接続・セッション・パッチ・学習値・シミュレーションのファイル"]
+  B["VANOS / BASELINE<br/>手順 0：走って記録し、できる検証を出す"]
+  CT["VANOS / CAM TEST<br/>手順 1：カム角を指令して比べる"]
+  CH["VANOS / CHANGE<br/>手順 2：書くセルの確認 → WRITE（人）"]
+  TU["VE の作業（TUNER）<br/>手順 3：記録と補正 → WRITE（人）"]
+  RS["VANOS / RESULT<br/>比較表とまとめ"]
   ST -->|"確認が全部通る"| B
   B -->|"できる検証の一覧ができる"| CT
   CT -->|"比べ終わる"| CH
@@ -14,5 +14,5 @@ flowchart TD
   CT -->|"止まった・足りない"| CT
   TU -->|"まだ収束しない"| TU
   RS -->|"次の角度へ"| CT
-  RS -->|"新しい見積もりファイルが届く"| ST
+  RS -->|"新しいシミュレーションのファイルが届く"| ST
   RS -->|"仕上げ：PATCH を外して書く"| END["終わり"]

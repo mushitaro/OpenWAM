@@ -2,12 +2,12 @@ sequenceDiagram
   box rgb(235,242,250) 家
     actor U as ユーザー
     participant B as AI（PC のセッション）
-    participant P as PC（Motion の画面）
+    participant P as PC（TUNER の VANOS）
     participant C as PC（計算：Source/LightVE）
   end
   box rgb(245,245,245) 車の中
     participant A as AI（スマホの音声チャット）
-    participant N as ナビ（Motion の画面）
+    participant N as ナビ（TUNER の VANOS）
   end
   U->>B: 「昨日の記録で、計算し直して」
   B->>P: 記録とノートを取り込む（OpenWAM-data に足す）
@@ -17,9 +17,9 @@ sequenceDiagram
   B->>P: 画面を RESULT にする（直す前と後の、車との差）
   B-->>U: 答え「排気の壁の温度を下げると、立ち上がりの回転数が車に合いました。純正の表への合い方は変わっていません」
   U->>B: 「それで次の版を作って」
-  B->>C: 見積もりファイルの次の版を書き出す（走る前の予測を入れる）
+  B->>C: シミュレーションのファイルの次の版を書き出す（走る前の予測を入れる）
   B->>P: ノートに書き戻す（何を直したか、次に走る所）
   P-->>N: 新しい版とノートが届く（SYNC）
   Note over A,N: 次に車に乗って、ドライバーが「続きから」と言う
   A->>N: ノートと版を読む
-  Note over A: 読み上げ「見積もりファイルが第 2 版になりました。次は 3300〜3700 回転を先に走ると、前の版との違いが分かります」
+  Note over A: 読み上げ「シミュレーションのファイルが第 2 版になりました。次は 3300〜3700 回転を先に走ると、前の版との違いが分かります」
