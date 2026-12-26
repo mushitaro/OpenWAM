@@ -49,6 +49,7 @@ tuner.json
   "test": {"what": "...", "hold": "...", "hold_ro_min": 60, "move_max_ro": 20, "reverse_flow": [1.0, 0.6, 0.4],
            "cells": [{"rpm": 3100, "ro": 100, "cam": "intake", "angles": [85, 100]}]},
   "limits": ["..."],
+  "cam_alone": {"within_deg": 15, "step_deg": 5, "range": {"intake": [70, 130], "exhaust": [83, 128]}},   # optional, see below
   "blocks": [                        # version 6 on: which (rpm, RO) of the results table are calculated at all
     {"rpm": [3000, ...], "ro": [2.4, ...]},                    # as the version before; its cells must come out the same
     {"rpm": [1600, ...], "ro": [0.4, ...], "accept": {         # a cell here has numbers only if the model matches the car
@@ -61,6 +62,13 @@ settings are within max_off_pct of the car's air at the car's own angles, and th
 direction of the proposal; a test cell also needs the settings to agree on the direction of every step.
 Any other cell is null, never tested, and named in limits with its reason. Nothing is filled in from
 the cells beside it.
+With "cam_alone", every results row at reverse flow 1.0 also says cam_alone_gain_pct: for each cam, the
+largest change of the air (%, against the car's angles) when that cam alone is moved up to within_deg
+either way inside "range" (display angles; the range the car's own map uses), the other cam on the
+car's map. The car's own angle is not one of the moved angles, so the number is negative where every
+move loses air. It is written only when converged runs reach both ends of that span with no gap over
+step_deg; otherwise, and in every cell without numbers, it is null. It never asks for a run
+(missing_runs does not list them) and is never filled in from another cell or from the proposal.
 A test cell's steps are generated: the car's angle (reference), each requested angle, the car's
 angle again. The other cam stays at the car's angle. The expected change of a step is the run at
 that angle against the run at the car's angles, per setting and reverse-flow factor.
@@ -265,6 +273,30 @@ class Runs:
         if hi != lo:
             self.disagree.add((s, v, rpm, ro, ci, ce, lo, hi))
         return hit[0]["inlet_pct"]
+
+    def cam_alone(self, s, rpm, ro, at, cam, spec):
+        """The largest change (%) from moving one cam alone, or None where the runs do not cover the span."""
+        other = "exhaust" if cam == "intake" else "intake"
+        key = {"intake": "in", "exhaust": "ex"}
+        lo, hi = spec["range"][cam]
+        lo, hi = max(lo, at[cam] - spec["within_deg"]), min(hi, at[cam] + spec["within_deg"])
+        base = self.get(s, 1.0, rpm, ro, at["intake"], at["exhaust"])
+        if base is None:
+            return None
+        gains = {}
+        for r in self.near(rpm, ro):
+            tk = toks(r["args"])
+            a, o = tokval(tk, key[cam]), tokval(tk, key[other])
+            if a in gains or abs(o - at[other]) >= 0.005 or abs(a - at[cam]) < 0.005 or not lo - 0.011 <= a <= hi + 0.011:
+                continue
+            x = self.get(s, 1.0, rpm, ro, *((a, at[other]) if cam == "intake" else (at[other], a)))
+            if x is not None:
+                gains[a] = (x / base - 1) * 100
+        seen = sorted([at[cam], *gains])
+        # 0.011: angles are kept to two decimals, so an end or a step can be off by a rounding of each.
+        if not gains or seen[0] > lo + 0.011 or seen[-1] < hi - 0.011 or max(b - a for a, b in zip(seen, seen[1:])) > spec["step_deg"] + 0.011:
+            return None
+        return round(max(gains.values()), 2) + 0.0      # + 0.0: never "-0.0"
 
     def template(self, s, rpm, ro):
         for r in self.rows:
@@ -611,6 +643,7 @@ def build(name, made=None, run_jobs=None, quiet=False):
                     refused[(rpm, ro)] = why_not
     skip = lambda v, rpm, ro: grid is not None and (
         grid.block(rpm, ro) is None or (rpm, ro) in refused or (v not in R["reverse_flow"] and grid.accept(rpm, ro) is not None))
+    alone = req.get("cam_alone")
     for v in R["reverse_flow"] + R.get("wide_open_reverse_flow", []):
         for s in settings:
             for ro in (R["ro"] if v in R["reverse_flow"] else [100.0]):
@@ -633,6 +666,10 @@ def build(name, made=None, run_jobs=None, quiet=False):
                     angs.append([round(a2[0], 1), round(a2[1], 1)])
                 rows.append({"setting": s, "reverse_flow": v, "ro": ro, "base_pct": base,
                              "compare_gain_pct": cg if cmp else None, "proposal_gain_pct": ng, "proposal_angles": angs})
+                if alone and v == 1.0:
+                    rows[-1]["cam_alone_gain_pct"] = {cam: [
+                        None if skip(v, rpm, ro) else runs.cam_alone(s, rpm, ro, {c: angle(car[c], rpm, ro) for c in CAMS}, cam, alone)
+                        for rpm in R["rpm"]] for cam in CAMS}
 
     T = req["test"]
     cells = []
@@ -741,7 +778,10 @@ def build(name, made=None, run_jobs=None, quiet=False):
                                 + (f"。compare_gain_pct は比べる案（{cmp['label']}）の増え方" if cmp else "")
                                 + ("。proposal_angles はこの案の吸気／排気の角度（表示値）。null はその計算が無いこと（missing_runs）。" if not grid else
                                    "。proposal_angles はこの案の吸気／排気の角度（表示値）。null は数字を入れていないセルで、計算していない範囲か、"
-                                   "limits に理由を書いたセルか、流していない計算（missing_runs）。")),
+                                   "limits に理由を書いたセルか、流していない計算（missing_runs）。"))
+                                + ("" if not alone else
+                                   f"cam_alone_gain_pct は、一つのカムだけを車のマップの角度から両方向に {alone['within_deg']:g}° まで（車のマップが使う角度の範囲の中で）動かしたときの、"
+                                   f"空気のいちばん大きい増え方（%、もう一つのカムは車のマップのまま、弁の逆流の係数 1）。どの角度でも減るなら負の数。null は、その範囲を {alone['step_deg']:g}° 以下の刻みで計算していない所か、数字を入れていないセル。"),
                     "rpm": R["rpm"], "rows": rows},
         "test": {"what": T["what"], "move_max_ro": T["move_max_ro"], "cells": cells},
         "missing_runs": missing,
