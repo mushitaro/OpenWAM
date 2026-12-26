@@ -48,8 +48,19 @@ tuner.json
   "results": {"rpm": [...], "ro": [...], "reverse_flow": [1.0], "wide_open_reverse_flow": [0.6]},
   "test": {"what": "...", "hold": "...", "hold_ro_min": 60, "move_max_ro": 20, "reverse_flow": [1.0, 0.6, 0.4],
            "cells": [{"rpm": 3100, "ro": 100, "cam": "intake", "angles": [85, 100]}]},
-  "limits": ["..."]
+  "limits": ["..."],
+  "blocks": [                        # version 6 on: which (rpm, RO) of the results table are calculated at all
+    {"rpm": [3000, ...], "ro": [2.4, ...]},                    # as the version before; its cells must come out the same
+    {"rpm": [1600, ...], "ro": [0.4, ...], "accept": {         # a cell here has numbers only if the model matches the car
+        "car_air": "active/<folder>/car_air.json",             #   what the car took, per kf_rf_soll cell, from the logs
+        "min_samples": 10, "max_off_pct": 10}}
+  ]
 }
+With "accept", a cell keeps its numbers only when the car has a record there, every run converged, both
+settings are within max_off_pct of the car's air at the car's own angles, and the settings agree on the
+direction of the proposal; a test cell also needs the settings to agree on the direction of every step.
+Any other cell is null, never tested, and named in limits with its reason. Nothing is filled in from
+the cells beside it.
 A test cell's steps are generated: the car's angle (reference), each requested angle, the car's
 angle again. The other cam stays at the car's angle. The expected change of a step is the run at
 that angle against the run at the car's angles, per setting and reverse-flow factor.
@@ -204,12 +215,15 @@ class Runs:
     def __init__(self, files, settings, common):
         self.settings, self.common = settings, sorted(common.split())
         self.rows, self.disagree = [], set()
+        self.index = {}
         for f in files:
             for line in open(f, encoding="utf-8"):
                 r = json.loads(line)
                 if "args" in r:
                     r["_file"] = f
                     self.rows.append(r)
+                    tk = toks(r["args"])
+                    self.index.setdefault((tokval(tk, "rpm"), tokval(tk, "ro")), []).append(r)
 
     def setting_of(self, tk):
         """The setting whose arguments, with common_args, are exactly the run's non-point arguments."""
@@ -230,8 +244,15 @@ class Runs:
                 and tokval(tk, "rpm") == rpm and abs(tokval(tk, "ro") - ro) < 1e-9
                 and abs(tokval(tk, "in") - ci) < 0.005 and abs(tokval(tk, "ex") - ce) < 0.005)
 
+    def near(self, rpm, ro):
+        return self.index.get((float(rpm), float(ro)), [])
+
+    def unconverged(self, s, v, rpm, ro, ci, ce):
+        """The run was made to its end and did not settle: a result, not a gap."""
+        return any("error" not in r and not r.get("converged") and self.matches(r, s, v, rpm, ro, ci, ce) for r in self.near(rpm, ro))
+
     def get(self, s, v, rpm, ro, ci, ce):
-        hit = [r for r in self.rows if "error" not in r and r.get("converged") and self.matches(r, s, v, rpm, ro, ci, ce)]
+        hit = [r for r in self.near(rpm, ro) if "error" not in r and r.get("converged") and self.matches(r, s, v, rpm, ro, ci, ce)]
         if not hit:
             return None
         # The same arguments in two files: the earlier file in the request wins. The two caches were made
@@ -292,8 +313,12 @@ def run_missing(req, runs, missing, folder, jobs):
     todo = []
     for m in missing:
         t = runs.template(m["setting"], m["rpm"], m["ro"])
-        if t is None:
+        if t is None and "blocks" not in req:
             raise SystemExit(f"no run to take the arguments from for {m}")
+        if t is None:
+            # A point no earlier calculation has: the same arguments, with what sweep.py derives from the rpm.
+            t = {"args": (f"rpm={m['rpm']} ro={m['ro']} ro_factor={ro_factor(m['rpm'])} in=0 ex=0 {req['common_args']} "
+                          f"{req['settings'][m['setting']]} icv_mm2={icv_area(m['rpm']):.2f} rev_in=1.0 rev_ex=1.0 cyl_out=1")}
         todo.append(with_args(t["args"], **{"in": m["intake"], "ex": m["exhaust"], "rev_in": m["reverse_flow"], "rev_ex": m["reverse_flow"]}))
     # The kernel must give a cached run's number back exactly, or its numbers cannot sit beside the cache's.
     probe = next(r for r in runs.rows if "error" not in r and r.get("converged") and runs.setting_of(toks(r["args"])))
@@ -312,14 +337,16 @@ def run_missing(req, runs, missing, folder, jobs):
     with cf.ThreadPoolExecutor(jobs) as pool:
         res = list(pool.map(one, todo))
     bad = [r for r in res if "error" in r or not r.get("converged")]
-    print(f"{len(res)} runs in {time.time() - t0:.0f} s, {len(bad)} failed or not converged")
+    print(f"{len(res)} runs in {time.time() - t0:.0f} s, {len(bad)} failed or not converged", flush=True)
+    if "blocks" in req:
+        bad = [r for r in bad if "error" in r]      # one that does not settle is a result: its cell gets no number
     if bad:
         raise SystemExit("runs failed: " + json.dumps(bad[:3]))
 
 
 # ── the step-1 test, made from every computed cell (version 5 on; owner 2026-12-21) ─────────────
 
-def auto_cells(T, R, settings, car, maps, need, pct, rows):
+def auto_cells(T, R, settings, car, maps, need, pct, rows, grid=None):
     """Every computed (rpm, RO) where the proposal moves a cam by a degree or more becomes a test cell
     for that cam (the other cam stays on the car's map, as the car is commanded): steps from the car's
     angle toward the proposal's, 5 degrees apart, with an angle put in between wherever one step would
@@ -334,6 +361,7 @@ def auto_cells(T, R, settings, car, maps, need, pct, rows):
     max_step, max_total, min_move = A["max_step_pct"], A["max_total_pct"], A["min_move_deg"]
     rpms = [r for r in R["rpm"] if A["rpm_min"] <= r <= A["rpm_max"]]
     cells, dropped = [], []
+    apart = []
     full = float(A["full_ro"])
     for ro in R["ro"]:
         ro = float(ro)
@@ -382,6 +410,8 @@ def auto_cells(T, R, settings, car, maps, need, pct, rows):
                     tot, jump = against(here, ref), against(here, prev)
                     if tot is None or jump is None:
                         why = "計算が足りない（missing_runs）。足りない計算を流すと続きが出る"
+                        if grid is not None and any(u[2:4] == (rpm, ro) and u[4 + CAMS.index(cam)] == float(a) for u in grid.unsettled):
+                            why = f"{a:g} の計算が収束しない"
                         break
                     if max(abs(v) for v in jump.values()) > max_step:
                         mid = round((prev_a + a) / 2)
@@ -404,10 +434,26 @@ def auto_cells(T, R, settings, car, maps, need, pct, rows):
                         "by": by}})
                     prev_a, prev = float(a), here
                     todo.pop(0)
+                judged = grid is not None and grid.accept(rpm, ro) is not None
+                if judged and steps:
+                    split = [st for st in steps if any(
+                        min(q) < 0 < max(q) for v in T["reverse_flow"]
+                        for q in [[b["pct"] for b in st["expected"]["by"] if b["reverse_flow"] == v]])]
+                    if split:
+                        apart.append(f"{rpm:,} rpm・開度 {ro:g} %・{JA[cam]}（車 {ca[cam]:g}、提案 {prop:g}）：" + "、".join(
+                            f"{st['angle_display']:g} で " + "／".join(f"{b['setting']} {b['pct']:+.2f} %" for b in st["expected"]["by"] if b["reverse_flow"] == v)
+                            + f"（逆流の係数 {v:g}）" for st in split[:1] for v in T["reverse_flow"]
+                            if min(b["pct"] for b in st["expected"]["by"] if b["reverse_flow"] == v) < 0
+                            < max(b["pct"] for b in st["expected"]["by"] if b["reverse_flow"] == v)))
+                        continue
                 if why is None and abs(delta) > max_deg:
                     why = (f"提案は車の角度から {delta:+g} 度。マップから {max_deg:g} 度より先は出さない"
                            f"（提案の角度 {prop:g}）")
                 hold_min = A["hold_ro_min_full"] if ro >= full else round(ro - A["part_margin_ro"], 2)
+                if judged:
+                    # 2 points of RO is wider than the cell itself down here: the cell's own lower edge
+                    # on kf_rf_soll, half way to the breakpoint below.
+                    hold_min = grid.lower_edge(ro)
                 cell = {"rpm": rpm, "ro": ro, "cam": cam, "hold_ro_min": hold_min,
                         "hold": (T["hold"] if ro >= full else
                                  A["hold_part"].format(ro=f"{ro:g}", lo=f"{hold_min:g}")),
@@ -422,7 +468,59 @@ def auto_cells(T, R, settings, car, maps, need, pct, rows):
                 if why:
                     steps[-1]["expected"]["how"] += f"。この先は出さない：{why}"
                 cells.append(cell)
-    return cells, dropped
+    return (cells, dropped) if grid is None else (cells, dropped, apart)
+
+
+# ── where the results table is calculated, and where the model is good enough (version 6 on) ─────
+
+class Grid:
+    """The request's "blocks": which cells of the results table are calculated, and, for a block with
+    "accept", which of them may carry numbers. The car's air is its own kf_rf_soll times what the
+    lambda correction of the driving logs says that table is off by (car_air.json)."""
+
+    def __init__(self, blocks, image, used):
+        self.blocks, self.unsettled = blocks, set()
+        u = lambda at, n: struct.unpack(f">{n}H", image[at:at + 2 * n])
+        self.X, self.Y = [float(v) for v in u(0xD2FE, 20)], [v * 100 / 32768 for v in u(0xD326, 24)]
+        self.T = [[v / 10 for v in u(0xD356 + 40 * i, 20)] for i in range(24)]
+        self.air = {}
+        for b in blocks:
+            if "accept" in b:
+                f = ROOT + "/" + b["accept"]["car_air"]
+                used.add(f)
+                self.air[id(b)] = json.load(open(f, encoding="utf-8"))["cells"]
+
+    def block(self, rpm, ro):
+        return next((b for b in self.blocks if rpm in b["rpm"] and float(ro) in map(float, b["ro"])), None)
+
+    def accept(self, rpm, ro):
+        b = self.block(rpm, ro)
+        return b.get("accept") if b else None
+
+    def table(self, rpm, ro):
+        return lin(self.Y, [lin(self.X, r, rpm) for r in self.T], ro)
+
+    def nearest(self, ro):
+        return min(range(24), key=lambda k: abs(self.Y[k] - ro))
+
+    def lower_edge(self, ro):
+        k = self.nearest(ro)
+        return round((self.Y[k] + self.Y[k - 1]) / 2, 2)
+
+    def refuse(self, rpm, ro, base):
+        """Why this cell gets no number, or None. base: {setting: the model's air at the car's angles}."""
+        b = self.block(rpm, ro)
+        A, y = b["accept"], self.nearest(ro)
+        c = self.air[id(b)].get(f"{rpm}|{round(self.Y[y], 2)}")
+        n = c["n"] if c else 0
+        if n < A["min_samples"] or not c["logs"]:
+            return f"実車の記録が足りない（λ の補正が動いている一定走行が {n} 点）ので、計算が車と合うか確かめられない"
+        want = self.table(rpm, ro) * c["air"] / c["table"]
+        off = {s: (v / want - 1) * 100 for s, v in base.items()}
+        if max(abs(v) for v in off.values()) > A["max_off_pct"]:
+            return ("純正の角度での空気量が、実車（kf_rf_soll × λ の補正、" + f"{want:.1f} %）と {A['max_off_pct']:g} % を超えて違う（"
+                    + "、".join(f"{s} {v:+.1f} %" for s, v in off.items()) + "）")
+        return None
 
 
 # ── build ───────────────────────────────────────────────────────────────────────────────────────
@@ -472,11 +570,15 @@ def build(name, made=None, run_jobs=None, quiet=False):
     own = folder + "/runs.jsonl"
     runs = Runs(run_files + ([own] if os.path.exists(own) else []), req["settings"], req["common_args"])
     settings = list(req["settings"])
-    missing = []
+    missing, refused = [], {}
+
+    grid = Grid(req["blocks"], image, used) if "blocks" in req else None
 
     def need(s, v, rpm, ro, ci, ce):
         x = runs.get(s, v, rpm, ro, ci, ce)
-        if x is None:
+        if x is None and grid and runs.unconverged(s, v, rpm, ro, ci, ce):
+            grid.unsettled.add((s, v, rpm, ro, ci, ce))
+        elif x is None:
             k = {"setting": s, "reverse_flow": v, "rpm": rpm, "ro": ro, "intake": ci, "exhaust": ce}
             if k not in missing:
                 missing.append(k)
@@ -485,6 +587,30 @@ def build(name, made=None, run_jobs=None, quiet=False):
     pct = lambda a, b: None if a is None or b is None else round((a / b - 1) * 100, 2)
     R = req["results"]
     rows = []
+    if grid:
+        # Before anything else is calculated for a cell of a block with "accept": is the model good enough there?
+        for ro in R["ro"]:
+            for rpm in R["rpm"]:
+                if grid.accept(rpm, ro) is None:
+                    continue
+                a0 = (angle(car["intake"], rpm, ro), angle(car["exhaust"], rpm, ro))
+                a2 = (angle(maps["intake"], rpm, ro), angle(maps["exhaust"], rpm, ro))
+                base = {s: need(s, 1.0, rpm, ro, *a0) for s in settings}
+                if None in base.values():
+                    if any(u[2:4] == (rpm, ro) for u in grid.unsettled):
+                        refused[(rpm, ro)] = "純正の角度の計算が収束しない"
+                    continue
+                why_not = grid.refuse(rpm, ro, base)
+                if why_not is None:
+                    gain = {s: pct(need(s, 1.0, rpm, ro, *a2), base[s]) for s in settings}
+                    if None in gain.values():
+                        why_not = "提案の角度の計算が収束しない" if any(u[2:] == (rpm, ro, *a2) for u in grid.unsettled) else None
+                    elif min(gain.values()) < 0 < max(gain.values()):
+                        why_not = "提案の角度での空気の増減の向きが、設定によって逆（" + "、".join(f"{s} {g:+.2f} %" for s, g in gain.items()) + "）"
+                if why_not:
+                    refused[(rpm, ro)] = why_not
+    skip = lambda v, rpm, ro: grid is not None and (
+        grid.block(rpm, ro) is None or (rpm, ro) in refused or (v not in R["reverse_flow"] and grid.accept(rpm, ro) is not None))
     for v in R["reverse_flow"] + R.get("wide_open_reverse_flow", []):
         for s in settings:
             for ro in (R["ro"] if v in R["reverse_flow"] else [100.0]):
@@ -492,6 +618,12 @@ def build(name, made=None, run_jobs=None, quiet=False):
                 for rpm in R["rpm"]:
                     a0 = (angle(car["intake"], rpm, ro), angle(car["exhaust"], rpm, ro))
                     a2 = (angle(maps["intake"], rpm, ro), angle(maps["exhaust"], rpm, ro))
+                    if skip(v, rpm, ro):
+                        base.append(None)
+                        cg.append(None)
+                        ng.append(None)
+                        angs.append([round(a2[0], 1), round(a2[1], 1)])
+                        continue
                     b = need(s, v, rpm, ro, *a0)
                     base.append(None if b is None else round(b, 2))
                     if cmp:
@@ -506,10 +638,23 @@ def build(name, made=None, run_jobs=None, quiet=False):
     cells = []
     auto_notes = []
     if "auto" in T:
-        cells, dropped = auto_cells(T, R, settings, car, maps, need, pct, rows)
+        if grid:
+            cells, dropped, apart = auto_cells(T, R, settings, car, maps, need, pct, rows, grid)
+        else:
+            cells, dropped = auto_cells(T, R, settings, car, maps, need, pct, rows)
         if dropped:
             auto_notes = ["手順 1 の試験に入れなかった所（提案はカムを動かすが、最初の段から決まりを超える。"
                           f"{len(dropped)} か所）：" + "／".join(dropped)]
+        if grid:
+            said = lambda k: f"{k[0]:,} rpm・開度 {k[1]:g} %：{refused[k]}"
+            if refused:
+                auto_notes.append(f"数字を入れなかったセル（results は空、試験にも入れない。{len(refused)} か所）：" + "／".join(said(k) for k in sorted(refused, key=lambda k: (k[1], k[0]))))
+            if apart:
+                auto_notes.append(f"手順 1 の試験に入れなかった所（一つのカムを動かしたときの空気の増減の向きが、設定によって逆。{len(apart)} か所）：" + "／".join(apart))
+            still = [f"{rpm:,}（{'・'.join(f'{ro:g}' for ro in ros)}）" for rpm in R["rpm"] for ros in [[ro for ro in R["ro"] if grid.accept(rpm, ro) is not None
+                     and (rpm, ro) not in refused and all(abs(angle(maps[c], rpm, ro) - angle(car[c], rpm, ro)) < T["auto"]["min_move_deg"] for c in CAMS)]] if ros]
+            if still:
+                auto_notes.append("計算は車と合うが、提案が純正の角度のままなので、試験のセルが無い所（回転数（開度））：" + "、".join(still))
     for c in ([] if "auto" in T else T["cells"]):
         rpm, ro, cam = c["rpm"], float(c["ro"]), c["cam"]
         ca = {k: angle(car[k], rpm, ro) for k in CAMS}
@@ -594,7 +739,9 @@ def build(name, made=None, run_jobs=None, quiet=False):
         "compare": cmp,
         "results": {"meaning": ("計算の流入空気。base_pct は車のいまの角度での値（表の空気の %）。proposal_gain_pct はこの案の、そこからの増え方（%）"
                                 + (f"。compare_gain_pct は比べる案（{cmp['label']}）の増え方" if cmp else "")
-                                + "。proposal_angles はこの案の吸気／排気の角度（表示値）。null はその計算が無いこと（missing_runs）。"),
+                                + ("。proposal_angles はこの案の吸気／排気の角度（表示値）。null はその計算が無いこと（missing_runs）。" if not grid else
+                                   "。proposal_angles はこの案の吸気／排気の角度（表示値）。null は数字を入れていないセルで、計算していない範囲か、"
+                                   "limits に理由を書いたセルか、流していない計算（missing_runs）。")),
                     "rpm": R["rpm"], "rows": rows},
         "test": {"what": T["what"], "move_max_ro": T["move_max_ro"], "cells": cells},
         "missing_runs": missing,
