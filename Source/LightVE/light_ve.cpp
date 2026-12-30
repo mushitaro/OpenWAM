@@ -13,6 +13,7 @@
 //   junctions  zero volume, enthalpy and composition mixed; equal pressure, or (merge=1) the collector and
 //              crosspipe section take the momentum balance of the merging streams
 //   airbox     optional: one volume, or a pipe along the cylinder row that trumpets and duct open into sideways
+//   vent       optional (needs the airbox): hose from the airbox to a closed volume (cam cover and crankcase); blow-by flow is not modelled
 //   rail       optional: pressure-equalising rail along the cylinder row, one branch pipe from each runner just after its
 //              throttle, and a return hose from the middle of the rail through the idle valve (ICV) to the airbox side
 //   cylinder   0D, Wiebe heat release, Woschni wall heat
@@ -393,6 +394,9 @@ static Par defaults() {
   //                           2: inlet duct -> airbox resolved along the cylinder row (trumpets and duct open into it sideways).
   v["airbox"] = 0; v["duct_len"] = 400; v["duct_d"] = 190; v["duct_exit_w"] = 550; v["duct_exit_h"] = 190; v["duct_end"] = 0;
   v["box_vol_l"] = 22.9; v["box_len"] = 550; v["cyl_pitch"] = 91;
+  // hose from the cam cover to the airbox [mm]. vent 0: none.  1: a hose from the airbox (airbox=2: at vent_x along the row, negative = the middle)
+  //   to a closed volume vent_vol_l [l] that stands for the gas space of the cam cover and crankcase. Needs airbox 1 or 2. No blow-by flow.
+  v["vent"] = 0; v["vent_d"] = 15; v["vent_len"] = 250; v["vent_vol_l"] = 20; v["vent_x"] = -1;
   v["trumpet_len"] = 170; v["trumpet_d0"] = 70; v["bore_itb"] = 52; v["runner_len"] = 70; v["port_in_len"] = 105;
   // equalising rail and idle valve [mm]. rail 0: none (each runner is fed by its own throttle only).
   //   1: rail along the row; a branch pipe from each runner, tap_x after the throttle; return hose from the middle of the rail to the idle valve.
@@ -414,6 +418,10 @@ static Par defaults() {
   // heat exchange with a substrate that follows the mean gas temperature (time constant cat_tau [s]). 0 = empty can (the earlier results).
   v["cat_cpsi"] = 0; v["cat_wall"] = 0.05; v["cat_tau"] = 0.2;
   v["cat_taper"] = 120; v["cat_d"] = 105.6; v["cat_len"] = 180; v["post_cat_len"] = 270; v["sec2_d"] = 49.6; v["h_offset"] = 80;
+  // cone after the catalyst [mm], from the can's bore down to the front pipe bore. It is taken out of post_cat_len, so the H tee stays where it is.
+  // 0: the can ends in a step to the pipe bore (the earlier results).  cat_taper_out_side 1: the cone is the first part of the post-cat pipe
+  // instead of the last part of the catalyst pipe (same shape; only where the two pipes are joined differs - a check of that joint).
+  v["cat_taper_out"] = 0; v["cat_taper_out_side"] = 0;
   v["h_cross_d"] = -1;   // bore of the H balance tube [mm]; negative: the section 2 bore
   v["h_pipe"] = 1; v["h_cross_len"] = 150; v["h_len"] = 200; v["res_offset"] = 800; v["res_len"] = 300; v["res_d"] = 90; v["rear_tail_len"] = 970;
   v["res_join"] = 0;     // box in section 2: 0 = each pipe has its own chamber, 1 = the two chambers are open to each other half-way along
@@ -506,7 +514,7 @@ struct Engine {
 // ---------------------------------------------------------------- model
 struct Model {
   Engine E; Par P;
-  std::vector<Pipe> duct, box, trumpet, runner, rail, tap, ret, prim, col, mid, xsec, post, rear, res, out, hx, pass, tail;
+  std::vector<Pipe> duct, box, vent, trumpet, runner, rail, tap, ret, prim, col, mid, xsec, post, rear, res, out, hx, pass, tail;
   std::vector<Cyl> cyl; std::vector<Vol> vols; Vol amb_in, amb_ex;   // vols: catalyst cans or muffler chambers, airbox
   Junction jc[2]; std::vector<Junction> jx, jh, jr;   // collectors; crosspipe (one 4-way junction or two joints); H-pipe tees
   struct EndLink { Pipe* p; int side; Vol* v; double area = -1; };  // pipe end <-> volume; area: -1 = open end, 0 = wall
@@ -536,7 +544,9 @@ struct Model {
     const bool full = P("exhaust") != 0;
     trumpet.resize(6); runner.resize(6); prim.resize(6); col.resize(2); mid.resize(2); cyl.resize(6);
     const int airbox = (int)P("airbox");
-    vols.resize(airbox == 1 ? 3 : 2);
+    const bool has_vent = P("vent") != 0;
+    if (has_vent && !airbox) throw std::runtime_error("vent needs airbox=1 or 2: the hose opens into the airbox");
+    vols.resize(2 + (airbox == 1) + has_vent);   // sized once: the links below keep pointers into it
     const bool hpipe = full && P("h_pipe") != 0;   // h_pipe 0: no balance pipe between the banks (for sensitivity checks)
     const bool rjoin = full && P("res_join") != 0;
     if (full) { post.resize(2); rear.resize(2); res.resize(rjoin ? 4 : 2); jr.resize(rjoin ? 1 : 0); out.resize(2); hx.resize(hpipe ? 1 : 0); pass.resize(2); tail.resize(2); jh.resize(2); }
@@ -578,6 +588,16 @@ struct Model {
         ports.push_back({&trumpet[i], 0, i0, std::max(i1, i0 + 1), Vol(), &box[0]});
       } else ends.push_back({&trumpet[i], 0, airbox == 1 ? &vols[2] : &amb_in});
     }
+    if (has_vent) {   // cam cover hose: airbox <-> closed volume
+      const double dv = P("vent_d") * mm; Vol& cc = vols.back();
+      vent.resize(1);
+      vent[0].build("vent_hose", {{0, dv}, {P("vent_len") * mm, dv}}, {{1e9, P("Tw_in")}}, P("dx_in"));
+      vent[0].fill(pa, P("Tw_in"), 0);
+      cc.name = "crankcase"; cc.set(pa, P("Tw_in"), 0, P("vent_vol_l") * 1e-3);
+      if (airbox == 2) sideways(&vent[0], 0, box[0], (P("vent_x") >= 0 ? P("vent_x") : P("box_len") / 2) * mm, dv);
+      else ends.push_back({&vent[0], 0, &vols[2]});
+      ends.push_back({&vent[0], 1, &cc});
+    }
     if (has_rail) {   // rail closed at both ends; branch pipes and return hose open into it sideways, branch pipes into the runners sideways
       const double lr = P("rail_len") * mm, dt = P("tap_d") * mm, dh = P("ret_d") * mm, Tw = P("Tw_in"), dxr = P("dx_in");
       rail.resize(1); tap.resize(6); ret.resize(1);
@@ -612,16 +632,22 @@ struct Model {
       col[b].build("collector" + sd, {{0, P("col_d") * mm}, {lc - cone / 2, P("col_d") * mm}, {lc + cone / 2, P("sec_d") * mm}, {lc + ls, P("sec_d") * mm}},
                    {{lc, P("Tw_col")}, {1e9, P("Tw_sec")}}, P("dx_ex"));
       const double ds = P("sec_d") * mm, d2 = P("sec2_d") * mm, lm = P("mid_len") * mm;
-      if (full) {   // crosspipe -> taper -> catalyst | post-cat pipe -> H tee -> pipe | resonator | pipe -> muffler chamber A   ( | = step in area)
+      if (full) {   // crosspipe -> taper -> catalyst [-> cone] | post-cat pipe -> H tee -> pipe | resonator | pipe -> muffler chamber A   ( | = step in area)
         const double dc = P("cat_d") * mm, dr = P("res_d") * mm, dxe = P("dx_ex"), Twr = P("Tw_rear");
-        double x1 = lm + P("cat_taper") * mm, x2 = x1 + P("cat_len") * mm, lp = P("post_cat_len") * mm;
-        mid[b].build("mid" + sd, {{0, ds}, {lm, ds}, {x1, dc}, {x2, dc}}, {{x1, P("Tw_sec")}, {1e9, P("Tw_cat")}}, dxe);
+        const double to = P("cat_taper_out") * mm; const bool to_post = to > 0 && P("cat_taper_out_side") != 0;
+        double x1 = lm + P("cat_taper") * mm, x2 = x1 + P("cat_len") * mm, lp = P("post_cat_len") * mm - to;
+        if (to > 0 && lp < 0.04) throw std::runtime_error("cat_taper_out leaves less than 40 mm of post_cat_len");
+        std::vector<std::pair<double, double>> pm = {{0, ds}, {lm, ds}, {x1, dc}, {x2, dc}};
+        if (to > 0 && !to_post) pm.push_back({x2 + to, ds});
+        mid[b].build("mid" + sd, pm, {{x1, P("Tw_sec")}, {1e9, P("Tw_cat")}}, dxe);
         if (P("cat_cpsi") > 0) {   // square channels: dp/L = 28.45 mu u_channel / dh^2, Nu = 2.98; u_channel = u / open frontal area
           const double pitch = 0.0254 / std::sqrt(P("cat_cpsi")), dh = pitch - P("cat_wall") * mm, ofa = sqr(dh / pitch);
           Pipe& m = mid[b]; m.Ks.assign(m.n, 0); m.Hs.assign(m.n, 0); m.Ts.assign(m.n, P("Tw_cat"));
-          for (int i = 0; i < m.n; ++i) if ((i + 0.5) * m.dx > x1) { m.Ks[i] = 28.45 / (ofa * dh * dh); m.Hs[i] = 4 * 2.98 * ofa / (dh * dh); }
+          for (int i = 0; i < m.n; ++i) if ((i + 0.5) * m.dx > x1 && (i + 0.5) * m.dx < x2) { m.Ks[i] = 28.45 / (ofa * dh * dh); m.Hs[i] = 4 * 2.98 * ofa / (dh * dh); }
         }
-        post[b].build("post" + sd, {{0, ds}, {lp - 0.02, ds}, {lp + 0.02, d2}, {lp + P("h_offset") * mm, d2}}, {{1e9, Twr}}, dxe);
+        std::vector<std::pair<double, double>> pp = {{0, ds}, {lp - 0.02, ds}, {lp + 0.02, d2}, {lp + P("h_offset") * mm, d2}};
+        if (to_post) { for (auto& q : pp) q.first += to; pp.insert(pp.begin(), {0, dc}); }
+        post[b].build("post" + sd, pp, {{1e9, Twr}}, dxe);
         rear[b].build("rear" + sd, {{0, d2}, {(P("h_len") + P("res_offset")) * mm, d2}}, {{1e9, Twr}}, dxe);
         const double lr = P("res_len") * mm * (rjoin ? 0.5 : 1.0);
         res[b].build("resonator" + sd, {{0, dr}, {lr, dr}}, {{1e9, Twr}}, dxe);
@@ -667,7 +693,7 @@ struct Model {
   }
   std::vector<Pipe*> pipes() {
     std::vector<Pipe*> r;
-    for (auto* g : {&duct, &box, &trumpet, &runner, &rail, &tap, &ret, &prim, &col, &mid, &xsec, &post, &rear, &res, &out, &hx, &pass, &tail}) for (auto& p : *g) r.push_back(&p);
+    for (auto* g : {&duct, &box, &vent, &trumpet, &runner, &rail, &tap, &ret, &prim, &col, &mid, &xsec, &post, &rear, &res, &out, &hx, &pass, &tail}) for (auto& p : *g) r.push_back(&p);
     return r;
   }
   double theta(double tt) const { return theta0 + E.omega * 180 / PI * tt; }
