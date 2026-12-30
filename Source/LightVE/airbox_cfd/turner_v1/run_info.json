@@ -1,0 +1,12 @@
+{
+  "run_id": "turner_v1",
+  "owner": "Codex",
+  "purpose": "Turner photo based standalone component bench",
+  "diagnostic_attempts": [
+    "../photo_run_01",
+    "baffle_probe",
+    "compressible_control",
+    "harmonic_10mm.csv (empty direct-LU pilot, superseded by impedance_10mm.csv)"
+  ],
+  "diagnostic_note": "Pilot data retained. Accepted report uses only Mesh OK cases with RANS_ or transient_ prefixes."
+}
