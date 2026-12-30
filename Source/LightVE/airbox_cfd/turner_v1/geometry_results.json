@@ -1,0 +1,68 @@
+{
+  "25": {
+    "volumes": {
+      "inlet_L": 15.97665625,
+      "plenum_free_L": 14.608,
+      "funnel_L": [
+        0.3994375,
+        0.4016875,
+        0.400953125,
+        0.400953125,
+        0.4016875,
+        0.3994375
+      ],
+      "postfilter_including_funnels_L": 17.012156250000004,
+      "whole_L": 32.9888125
+    },
+    "STL": {
+      "triangles": 423760,
+      "non_two_face_edges": 0,
+      "signed_volume_abs_L": 32.98638411458333
+    },
+    "effective_filter_face_m2_at_8mm": 0.09350399999999999
+  },
+  "45": {
+    "volumes": {
+      "inlet_L": 15.97665625,
+      "plenum_free_L": 16.6875,
+      "funnel_L": [
+        0.3994375,
+        0.4016875,
+        0.400953125,
+        0.400953125,
+        0.4016875,
+        0.3994375
+      ],
+      "postfilter_including_funnels_L": 19.091656250000007,
+      "whole_L": 35.0683125
+    },
+    "STL": {
+      "triangles": 433368,
+      "non_two_face_edges": 0,
+      "signed_volume_abs_L": 35.065802734375
+    },
+    "effective_filter_face_m2_at_8mm": 0.09350399999999999
+  },
+  "65": {
+    "volumes": {
+      "inlet_L": 15.97665625,
+      "plenum_free_L": 18.771703125,
+      "funnel_L": [
+        0.3994375,
+        0.4016875,
+        0.400953125,
+        0.400953125,
+        0.4016875,
+        0.3994375
+      ],
+      "postfilter_including_funnels_L": 21.175859375000005,
+      "whole_L": 37.152515625
+    },
+    "STL": {
+      "triangles": 442940,
+      "non_two_face_edges": 0,
+      "signed_volume_abs_L": 37.149927734375
+    },
+    "effective_filter_face_m2_at_8mm": 0.09350399999999999
+  }
+}
