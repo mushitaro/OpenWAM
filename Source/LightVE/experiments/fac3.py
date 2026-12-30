@@ -1,4 +1,4 @@
-"""Section 2 bore 60 mm (owner, 2026-12-16): factory topology against the factory table, and the owner's car (crosspipe, factory catalysts 300 cpsi, H 270 mm after them, no resonator).
+"""Section 2 bore 60 mm (owner, 2026-12-16): factory topology against the factory table, and the owner's car (crosspipe, catalysts at 300 cpsi: the factory figure; the car's own are SACLAM, cell count unknown, owner 2026-12-30; H 270 mm after them, no resonator).
 usage: fac3.py <budget s>   resumable through ~/lv/fac3_cache.jsonl"""
 import concurrent.futures as cf, json, os, sys, threading, time
 os.environ.setdefault('OPENWAM_DATA_ROOT', os.path.expanduser('~/mnt/OpenWAM-data')); os.environ['LIGHT_VE_EXE'] = os.path.expanduser('~/lv/light_ve_cat')
