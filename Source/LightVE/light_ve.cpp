@@ -12,7 +12,9 @@
 //   valves     compressible orifice between a pipe end and the cylinder
 //   junctions  zero volume, enthalpy and composition mixed; equal pressure, or (merge=1) the collector and
 //              crosspipe section take the momentum balance of the merging streams
-//   airbox     optional: one volume, or a pipe along the cylinder row that trumpets and duct open into sideways
+//   airbox     optional: one volume, a pipe along the cylinder row that trumpets and duct open into sideways,
+//              or the 3D shape of the box as a grid of cells with linear acoustics (airbox=3, box_grid=<file>)
+//   flap       optional: the CSL's inlet flap. A main inlet path that the flap shuts at the box, and a narrow pipe that stays open
 //   rail       optional: pressure-equalising rail along the cylinder row, one branch pipe from each runner just after its
 //              throttle, and a return hose from the middle of the rail through the idle valve (ICV) to the airbox side
 //   cylinder   0D, Wiebe heat release, Woschni wall heat
@@ -37,6 +39,7 @@ static inline double sqr(double x) { return x * x; }
 
 // ---------------------------------------------------------------- gas (two species, constant cv)
 static const double R_A = 287.05, CV_A = R_A / 0.40;   // fresh air, gamma 1.40
+static const double G_A = 1.40;
 static const double R_B = 291.0, CV_B = R_B / 0.30;    // burned gas, gamma 1.30
 struct Mix {
   double R, cv, cp, g;
@@ -393,6 +396,16 @@ static Par defaults() {
   //                           2: inlet duct -> airbox resolved along the cylinder row (trumpets and duct open into it sideways).
   v["airbox"] = 0; v["duct_len"] = 400; v["duct_d"] = 190; v["duct_exit_w"] = 550; v["duct_exit_h"] = 190; v["duct_end"] = 0;
   v["box_vol_l"] = 22.9; v["box_len"] = 550; v["cyl_pitch"] = 91;
+  //                           3: the box as a 3D grid of cells (box_grid=<file written by airbox_grid.py>): small pressure waves in still air
+  //                              (linear acoustics), from the round inlet through the filter to the cells in front of each trumpet lip.
+  //                              The inside of the trumpets is not in the grid: it is the 1D trumpet pipe. The duct is then only what is
+  //                              outside the round inlet (straight, duct_d x duct_len). box_sigma: flow resistance of the filter sheet
+  //                              [Pa s/m] = pressure drop / face velocity.
+  P.s["box_grid"] = ""; v["box_sigma"] = 0; v["box_cfl"] = 0.5;
+  P.s["box_check"] = "";   // <file>: no engine. Repeats the November test on the grid (cylinder 3 draws one pulse, 1 L/s at most, 0.70 ms) and writes the port pressures
+  // inlet flap (airbox 1 or 3). 0: none.  1: closed, 2: open. With a flap there are two inlet paths to the box: the duct, shut at the
+  // box by the closed flap, and a narrow pipe (byp_d x byp_len, from the open air) that is always open. No default dimensions: give them.
+  v["flap"] = 0; v["byp_d"] = 0; v["byp_len"] = 0;
   v["trumpet_len"] = 170; v["trumpet_d0"] = 70; v["bore_itb"] = 52; v["runner_len"] = 70; v["port_in_len"] = 105;
   // equalising rail and idle valve [mm]. rail 0: none (each runner is fed by its own throttle only).
   //   1: rail along the row; a branch pipe from each runner, tap_x after the throttle; return hose from the middle of the rail to the idle valve.
@@ -503,11 +516,90 @@ struct Engine {
   }
 };
 
+// ---------------------------------------------------------------- airbox as a 3D grid: small pressure waves in still air
+// Cells of size dx hold the pressure above ambient, faces between two air cells hold the velocity. Walls: no face. The filter is the
+// sheet of faces between the dirty and the clean side, with a pressure drop proportional to the velocity through it.
+// A port is a set of cells that exchanges gas with a pipe end: the pipe sees their mean pressure, its mass flow is spread over them.
+// Mass is kept exactly (what the pipes hand over = change of the box's content). Gas temperature and composition are not followed:
+// the box always returns fresh air at ambient temperature, as the constant-pressure inlet (airbox=0) does.
+struct Box3 {
+  int nx = 0, ny = 0, nz = 0, nport = 0; double dx = 0, rho = 0, c = 0, sigma = 0, dtmax = 0;
+  std::vector<double> p, u, p0, u0; std::vector<int> fa, fb; size_t nfilt = 0;   // faces: the first nfilt are filter faces; p0, u0: state kept by the caller
+  std::vector<std::vector<int>> port;                                     // cells of each port; the last one is the whole clean side
+  double clean_l = 0, dirty_l = 0;
+  void load(const std::string& path, double rho_, double c_, double sigma_) {
+    std::ifstream f(path);
+    if (!f) throw std::runtime_error("cannot open box_grid " + path);
+    std::string tag, line; int np = 0;
+    f >> tag >> nx >> ny >> nz >> dx >> np;
+    if (tag != "LVBOX1" || nx < 3 || ny < 3 || nz < 3 || !(dx > 0) || np < 7) throw std::runtime_error("box_grid: not a grid file of this kernel: " + path);
+    std::getline(f, line);
+    std::vector<unsigned char> code; code.reserve((size_t)nx * ny * nz);
+    while (std::getline(f, line)) {
+      if (line.empty() || line[0] == '#') continue;
+      std::istringstream ss(line); int cd; long n;
+      if (!(ss >> cd >> n)) throw std::runtime_error("box_grid: bad line in " + path);
+      code.insert(code.end(), (size_t)n, (unsigned char)cd);
+    }
+    if (code.size() != (size_t)nx * ny * nz) throw std::runtime_error("box_grid: cell count does not match the header in " + path);
+    rho = rho_; c = c_; sigma = sigma_; nport = np + 1;
+    auto dirty = [&](int i) { return code[i] == 2 || code[i] == 16 + np - 1; };   // the inlet port (the last one in the file) is on the dirty side
+    port.assign(nport, {});
+    p.assign(code.size(), 0.0);
+    std::vector<int> a2, b2;
+    for (int i = 0; i < nx; ++i) for (int j = 0; j < ny; ++j) for (int k = 0; k < nz; ++k) {
+      const int id = (i * ny + j) * nz + k;
+      if (!code[id]) continue;
+      if ((i == 0 || i == nx - 1 || j == 0 || j == ny - 1 || k == 0 || k == nz - 1)) throw std::runtime_error("box_grid: air cell on the edge of the grid");
+      if (code[id] >= 16) port[code[id] - 16].push_back(id);
+      if (dirty(id)) dirty_l += dx * dx * dx * 1e3; else { clean_l += dx * dx * dx * 1e3; port[np].push_back(id); }
+      const int nb[3] = {id + ny * nz, id + nz, id + 1};
+      for (int d = 0; d < 3; ++d) {
+        if (!code[nb[d]]) continue;
+        if (dirty(id) != dirty(nb[d])) { if (d == 1) { fa.push_back(id); fb.push_back(nb[d]); } }   // through the filter plane only
+        else { a2.push_back(id); b2.push_back(nb[d]); }
+      }
+    }
+    nfilt = fa.size();
+    fa.insert(fa.end(), a2.begin(), a2.end()); fb.insert(fb.end(), b2.begin(), b2.end());
+    u.assign(fa.size(), 0.0);
+    for (int k = 0; k < nport; ++k) if (port[k].empty()) throw std::runtime_error("box_grid: a port has no cells");
+    if (!nfilt) throw std::runtime_error("box_grid: no filter faces between the dirty and the clean side");
+    dtmax = 0.99 * dx / (c * std::sqrt(3.0));
+  }
+  double pport(int k) const { double s = 0; for (int id : port[k]) s += p[id]; return s / port[k].size(); }
+  double excessMass() const { double s = 0; for (double x : p) s += x; return s * dx * dx * dx / (c * c); }
+  // advance by dt with constant mass flows md [kg/s] into the ports.
+  // term: the round inlet lets waves leave without reflection (only for the check against the November run, which had this end)
+  void advance(double dt, const std::vector<double>& md, bool term = false) {
+    const int n = std::max(1, (int)std::ceil(dt / dtmax)); const double h = dt / n;
+    const double ku = h / (rho * dx), kp = rho * c * c * h / dx, a = sigma * h / (2 * rho * dx);
+    for (int s = 0; s < n; ++s) {
+      const size_t nf = fa.size();
+      for (size_t f = 0; f < nfilt; ++f) u[f] = (u[f] * (1 - a) - ku * (p[fb[f]] - p[fa[f]])) / (1 + a);
+      for (size_t f = nfilt; f < nf; ++f) u[f] -= ku * (p[fb[f]] - p[fa[f]]);
+      for (size_t f = 0; f < nf; ++f) { const double d = kp * u[f]; p[fa[f]] -= d; p[fb[f]] += d; }
+      for (int k = 0; k < nport; ++k) {
+        if (md[k] == 0) continue;
+        const double d = c * c * h * md[k] / (port[k].size() * dx * dx * dx);
+        for (int id : port[k]) p[id] += d;
+      }
+      if (term) for (int id : port[nport - 2]) p[id] /= 1 + c * h / dx;
+    }
+  }
+};
+
 // ---------------------------------------------------------------- model
 struct Model {
   Engine E; Par P;
-  std::vector<Pipe> duct, box, trumpet, runner, rail, tap, ret, prim, col, mid, xsec, post, rear, res, out, hx, pass, tail;
+  std::vector<Pipe> duct, byp, box, trumpet, runner, rail, tap, ret, prim, col, mid, xsec, post, rear, res, out, hx, pass, tail;
   std::vector<Cyl> cyl; std::vector<Vol> vols; Vol amb_in, amb_ex;   // vols: catalyst cans or muffler chambers, airbox
+  // airbox=3: the grid, what each port shows to its pipe end, the mass flows of the step, the enthalpy handed over.
+  // The grid takes part in the two stages of a step as the pipes do: the first stage sees the grid at the start of the step; the grid is
+  // then advanced by the step with the first stage's mass flows, which is what the second stage sees; at the end the grid is advanced
+  // from its state at the start of the step with the mean of the two stages' flows (the same weights as the pipes' own update).
+  Box3 b3; std::vector<Vol> b3v; std::vector<double> b3m, b3q; double b3U = 0, b3pa = 0, b3Ta = 0;
+  void b3show() { for (int k = 0; k < b3.nport; ++k) { Vol& v = b3v[k]; v.p = b3pa + b3.pport(k); v.T = b3Ta * std::pow(v.p / b3pa, (G_A - 1) / G_A); v.Y = 0; } }
   Junction jc[2]; std::vector<Junction> jx, jh, jr;   // collectors; crosspipe (one 4-way junction or two joints); H-pipe tees
   struct EndLink { Pipe* p; int side; Vol* v; double area = -1; };  // pipe end <-> volume; area: -1 = open end, 0 = wall
   struct Port { Pipe* p; int side; int i0, i1; Vol v; Pipe* into; double area = -1; };   // pipe end opening sideways into cells [i0, i1) of another pipe; area as in EndLink
@@ -537,6 +629,9 @@ struct Model {
     trumpet.resize(6); runner.resize(6); prim.resize(6); col.resize(2); mid.resize(2); cyl.resize(6);
     const int airbox = (int)P("airbox");
     vols.resize(airbox == 1 ? 3 : 2);
+    const int flap = (int)P("flap");
+    if (flap && airbox != 1 && airbox != 3) throw std::runtime_error("flap needs airbox=1 or airbox=3");
+    if (flap && !(P("byp_d") > 0 && P("byp_len") > 0)) throw std::runtime_error("flap needs byp_d and byp_len (the pipe that stays open)");
     const bool hpipe = full && P("h_pipe") != 0;   // h_pipe 0: no balance pipe between the banks (for sensitivity checks)
     const bool rjoin = full && P("res_join") != 0;
     if (full) { post.resize(2); rear.resize(2); res.resize(rjoin ? 4 : 2); jr.resize(rjoin ? 1 : 0); out.resize(2); hx.resize(hpipe ? 1 : 0); pass.resize(2); tail.resize(2); jh.resize(2); }
@@ -553,16 +648,35 @@ struct Model {
       for (int j = 0; j < 6; ++j) if (order[j] == i + 1) cyl[i].phase = 120.0 * j;
       cyl[i].v.name = "cyl" + k;
     }
-    if (airbox) {   // inlet duct: round inlet flaring to the filter slot, one tapered pipe of the same areas
-      const double de = std::sqrt(4 * P("duct_exit_w") * P("duct_exit_h") / PI) * mm, l0 = P("duct_end") * mm;
+    if (airbox) {   // inlet duct: round inlet flaring to the filter slot, one tapered pipe of the same areas (airbox 3: straight, outside the round inlet)
+      const double de = airbox == 3 ? P("duct_d") * mm : std::sqrt(4 * P("duct_exit_w") * P("duct_exit_h") / PI) * mm, l0 = P("duct_end") * mm;
       duct.resize(1);
       duct[0].build("duct", {{0, P("duct_d") * mm}, {l0, P("duct_d") * mm}, {l0 + P("duct_len") * mm, de}}, {{1e9, Ta}}, P("dx_in"));
       duct[0].fill(pa, Ta, 0);
       ends.push_back({&duct[0], 0, &amb_in});
+      if (flap) {
+        byp.resize(1);
+        byp[0].build("flap_bypass", {{0, P("byp_d") * mm}, {P("byp_len") * mm, P("byp_d") * mm}}, {{1e9, Ta}}, P("dx_in"));
+        byp[0].fill(pa, Ta, 0);
+        ends.push_back({&byp[0], 0, &amb_in});
+      }
     }
+    Vol* boxv = &amb_in;   // what the trumpets of cylinders and the idle valve hose open into (airbox 2: ports instead)
     if (airbox == 1) {
       vols[2].name = "airbox"; vols[2].set(pa, Ta, 0, P("box_vol_l") * 1e-3);
-      ends.push_back({&duct[0], 1, &vols[2]});
+      ends.push_back({&duct[0], 1, &vols[2], flap == 1 ? 0.0 : -1.0});
+      if (flap) ends.push_back({&byp[0], 1, &vols[2]});
+      boxv = &vols[2];
+    } else if (airbox == 3) {
+      b3pa = pa; b3Ta = Ta;
+      b3.load(P.s.at("box_grid"), pa / (R_A * Ta), std::sqrt(G_A * R_A * Ta), P("box_sigma"));
+      if (b3.nport != 8) throw std::runtime_error("box_grid: expected six trumpet ports and the inlet");
+      b3v.resize(b3.nport); b3m.assign(b3.nport, 0.0);
+      for (int k = 0; k < b3.nport; ++k) { b3v[k].fixed = true; b3v[k].name = "airbox port " + std::to_string(k + 1); }
+      b3show();
+      ends.push_back({&duct[0], 1, &b3v[6], flap == 1 ? 0.0 : -1.0});
+      if (flap) ends.push_back({&byp[0], 1, &b3v[6]});
+      boxv = &b3v[7];
     } else if (airbox == 2) {   // a pipe along the cylinder row with the box volume, closed at both ends
       const double lb = P("box_len") * mm, db = std::sqrt(4 * P("box_vol_l") * 1e-3 / (PI * lb));
       box.resize(1);
@@ -576,7 +690,7 @@ struct Model {
         const double x = ((P("box_len") - 5 * P("cyl_pitch")) / 2 + P("cyl_pitch") * i) * mm, r = P("trumpet_d0") / 2 * mm, dxb = box[0].dx;
         int i0 = std::max(0, (int)std::lround((x - r) / dxb)), i1 = std::min(box[0].n, (int)std::lround((x + r) / dxb));
         ports.push_back({&trumpet[i], 0, i0, std::max(i1, i0 + 1), Vol(), &box[0]});
-      } else ends.push_back({&trumpet[i], 0, airbox == 1 ? &vols[2] : &amb_in});
+      } else ends.push_back({&trumpet[i], 0, airbox == 3 ? &b3v[i] : boxv});
     }
     if (has_rail) {   // rail closed at both ends; branch pipes and return hose open into it sideways, branch pipes into the runners sideways
       const double lr = P("rail_len") * mm, dt = P("tap_d") * mm, dh = P("ret_d") * mm, Tw = P("Tw_in"), dxr = P("dx_in");
@@ -593,7 +707,7 @@ struct Model {
       }
       sideways(&ret[0], 0, rail[0], lr / 2, dh);
       if (airbox == 2) sideways(&ret[0], 1, box[0], P("box_len") * mm / 2, dh, a_icv);   // idle valve at the airbox end of the hose
-      else ends.push_back({&ret[0], 1, airbox == 1 ? &vols[2] : &amb_in, a_icv});
+      else ends.push_back({&ret[0], 1, boxv, a_icv});
     }
     for (auto& s : ports) s.v.name = s.into->name + " at " + s.p->name;
     const bool merge_c = P("merge") == 1 || P("merge") == 2, merge_x = P("merge") == 1 || P("merge") == 3;
@@ -667,14 +781,16 @@ struct Model {
   }
   std::vector<Pipe*> pipes() {
     std::vector<Pipe*> r;
-    for (auto* g : {&duct, &box, &trumpet, &runner, &rail, &tap, &ret, &prim, &col, &mid, &xsec, &post, &rear, &res, &out, &hx, &pass, &tail}) for (auto& p : *g) r.push_back(&p);
+    for (auto* g : {&duct, &byp, &box, &trumpet, &runner, &rail, &tap, &ret, &prim, &col, &mid, &xsec, &post, &rear, &res, &out, &hx, &pass, &tail}) for (auto& p : *g) r.push_back(&p);
     return r;
   }
   double theta(double tt) const { return theta0 + E.omega * 180 / PI * tt; }
   double stableDt() {
     double m = 1e9;
     for (Pipe* p : pipes()) for (int i = 0; i < p->n; ++i) m = std::min(m, p->dx / (std::fabs(p->u[i]) + p->c[i]));
-    return cfl * m;
+    // airbox=3: the cells in front of a trumpet lip hold less air than the first cell of the trumpet, and the exchange between the two is
+    // explicit. It was unstable at c dt / (cell size of the grid) = 0.9 and stable at 0.67 and below; box_cfl (default 0.5) keeps the step under that.
+    return b3.nport ? std::min(cfl * m, P("box_cfl") * b3.dx / b3.c) : cfl * m;
   }
   // time derivative of everything at time tt (pipes: dQ, volumes: dma/dmb/dU)
   void rates(double tt) {
@@ -683,6 +799,7 @@ struct Model {
     for (auto& c : cyl) { c.v.V = E.vol(theta(tt) - c.phase); c.v.update(); c.v.dma = c.v.dmb = c.v.dU = 0; }
     for (auto& v : vols) { v.update(); v.dma = v.dmb = v.dU = 0; }
     amb_in.dma = amb_in.dmb = amb_in.dU = 0; amb_ex.dma = amb_ex.dmb = amb_ex.dU = 0;
+    for (auto& v : b3v) v.dma = v.dmb = v.dU = 0;
     for (int i = 0; i < 6; ++i) {
       double th = Engine::wrap(theta(tt) - cyl[i].phase);
       orifice(&trumpet[i], &runner[i], a_thr);
@@ -762,8 +879,10 @@ struct Model {
   double a_in = 0, a_out = 0, a_fuel = 0, a_heat = 0, a_work = 0, a_Hin = 0, a_Hout = 0, a_q = 0, a_ef = 0;
   double a_prun = 0, a_pcat = 0;   // time integrals of the runner pressure (throttle side) and the pressure upstream of the crosspipe
   double a_Tprim = 0, a_Tsec = 0, T_evo = 0;   // time integrals of gas temperature (primary middle, front pipe middle); cylinder T at exhaust opening
-  double sysMass() { double s = 0; for (Pipe* p : pipes()) s += p->mass(); for (auto& c : cyl) s += c.v.ma + c.v.mb; for (auto& v : vols) s += v.ma + v.mb; return s; }
-  double sysEnergy() { double s = 0; for (Pipe* p : pipes()) s += p->energy(); for (auto& c : cyl) s += c.v.U; for (auto& v : vols) s += v.U; return s; }
+  double a_boxdp = 0;   // airbox=3: largest pressure change at a port of the grid [Pa] (the grid assumes small changes)
+  double a_bback = 0;   // burned gas pushed out of the trumpet mouths (it does not come back: the inlet side returns fresh air)
+  double sysMass() { double s = 0; for (Pipe* p : pipes()) s += p->mass(); for (auto& c : cyl) s += c.v.ma + c.v.mb; for (auto& v : vols) s += v.ma + v.mb; if (b3.nport) s += b3.excessMass(); return s; }
+  double sysEnergy() { double s = b3U; for (Pipe* p : pipes()) s += p->energy(); for (auto& c : cyl) s += c.v.U; for (auto& v : vols) s += v.U; return s; }
   // Record of one cylinder over one cycle: time means in 1 deg bins of its crank angle (0 = gas exchange TDC).
   // Valve flows are positive in the normal direction: intake into the cylinder, exhaust out of it.
   struct Probe { const char* name; Pipe* p; int i; };
@@ -806,7 +925,8 @@ struct Model {
     if (tr_cyl >= 0) traceAdd(wdt);
     a_in -= wdt * (amb_in.dma + amb_in.dmb); a_Hin -= wdt * amb_in.dU;
     a_out += wdt * (amb_ex.dma + amb_ex.dmb); a_Hout += wdt * amb_ex.dU;
-    for (int i = 0; i < 6; ++i) { a_prun += wdt * runner[i].p[0] / 6; a_mouth += wdt * trumpet[i].FL[0]; }
+    for (int i = 0; i < 6; ++i) { a_prun += wdt * runner[i].p[0] / 6; a_mouth += wdt * trumpet[i].FL[0]; a_bback -= wdt * std::min(0.0, trumpet[i].FL[3]); }
+    for (int k = 0; k < b3.nport; ++k) { b3m[k] += wdt * (b3v[k].dma + b3v[k].dmb); b3U += wdt * b3v[k].dU; }
     if (!ret.empty()) a_lls -= wdt * ret[0].FR[0];
     for (auto& p : col) a_pcat += wdt * p.p[p.n - 1] / 2;   // pressure just upstream of the crosspipe
     a_Tprim += wdt * prim[0].T[prim[0].n / 2]; a_Tsec += wdt * col[0].T[col[0].n / 2];
@@ -819,14 +939,17 @@ struct Model {
     std::vector<Vol*> vs; for (auto& c : cyl) vs.push_back(&c.v); for (auto& v : vols) vs.push_back(&v);
     for (Pipe* p : ps) p->Q0 = p->Q;
     for (Vol* v : vs) { v->ma0 = v->ma; v->mb0 = v->mb; v->U0 = v->U; }
+    if (b3.nport) { b3show(); std::fill(b3m.begin(), b3m.end(), 0.0); for (int k = 0; k < 7; ++k) a_boxdp = std::max(a_boxdp, std::fabs(b3v[k].p - b3pa)); }
     rates(t);
     double dt = std::min(stableDt(), tend - t);
     accumulate(0.5 * dt);
     for (Pipe* p : ps) for (size_t k = 0; k < p->Q.size(); ++k) p->Q[k] = p->Q0[k] + dt * p->dQ[k];
     for (Vol* v : vs) { v->ma += dt * v->dma; v->mb += dt * v->dmb; v->U += dt * v->dU; }
+    if (b3.nport) { b3.p0 = b3.p; b3.u0 = b3.u; b3q = b3m; for (double& m : b3q) m /= 0.5 * dt; b3.advance(dt, b3q); b3show(); b3.p = b3.p0; b3.u = b3.u0; }
     rates(t + dt); accumulate(0.5 * dt);
     for (Pipe* p : ps) for (size_t k = 0; k < p->Q.size(); ++k) p->Q[k] = 0.5 * (p->Q0[k] + p->Q[k] + dt * p->dQ[k]);
     for (Vol* v : vs) { v->ma = 0.5 * (v->ma0 + v->ma + dt * v->dma); v->mb = 0.5 * (v->mb0 + v->mb + dt * v->dmb); v->U = 0.5 * (v->U0 + v->U + dt * v->dU); }
+    if (b3.nport) { for (double& m : b3m) m /= dt; b3.advance(dt, b3m); }
     // events of this step: intake valve closing, heat release
     for (auto& c : cyl) {
       double th1 = Engine::wrap(theta(t + dt) - c.phase);
@@ -883,6 +1006,23 @@ int main(int argc, char** argv) {
         }
       } else setkv(a);
     }
+    if (!P.s["box_check"].empty()) {   // same air, time step, pulse and inlet end as the November run (acoustics.py)
+      Box3 b; b.load(P.s.at("box_grid"), 1.20, 343.0, P("box_sigma"));
+      std::FILE* f = std::fopen(P.s["box_check"].c_str(), "w");
+      if (!f) throw std::runtime_error("cannot write " + P.s["box_check"]);
+      std::fprintf(f, "t_s,Q3_m3s,inlet_Pa,mouth1_Pa,mouth2_Pa,mouth3_Pa,mouth4_Pa,mouth5_Pa,mouth6_Pa\n");
+      std::vector<double> md(b.nport, 0.0);
+      for (int n = 1; n <= 1400; ++n) {
+        const double tt = n * 9e-6, ph = std::min(1.0, tt / 0.00070), q = -1e-3 * sqr(std::sin(PI * ph));
+        md[2] = b.rho * q; b.advance(9e-6, md, true);
+        std::fprintf(f, "%.6e,%.9e,%.9e", tt, q, b.pport(6));
+        for (int k = 0; k < 6; ++k) std::fprintf(f, ",%.9e", b.pport(k));
+        std::fprintf(f, "\n");
+      }
+      std::fclose(f);
+      std::printf("BOXCHECK cells_clean_l=%.3f cells_dirty_l=%.3f faces=%zu filter_faces=%zu\n", b.clean_l, b.dirty_l, b.fa.size(), b.nfilt);
+      return 0;
+    }
     Model M(P);
     const double cyc_s = 120.0 / P("rpm"), mref = P("m_ref_g") * 1e-3;
     int ncells = 0; for (Pipe* p : M.pipes()) ncells += p->n;
@@ -890,10 +1030,10 @@ int main(int argc, char** argv) {
                             P("rpm"), P("ro"), M.a_thr * 1e6, M.a_icv * 1e6, P("in"), P("ex"), ncells);
     auto t0 = std::chrono::steady_clock::now();
     double prev = -1, ce = 0, worst_bal = 0, worst_ebal = 0; int ok = 0, cycle = 0; long steps = 0; bool conv = false;
-    double tr = 0, res = 0, pi = 0, Ti = 0, inl = 0, icv = 0, spread = 0, tailpct = 0, change = 0, prun = 0, pcat = 0, boxfill = 0;
+    double tr = 0, res = 0, pi = 0, Ti = 0, inl = 0, icv = 0, spread = 0, tailpct = 0, change = 0, prun = 0, pcat = 0, boxfill = 0, bback = 0;
     for (cycle = 1; cycle <= (int)P("cycles"); ++cycle) {
       double m0 = M.sysMass(), e0 = M.sysEnergy(), tend = cycle * cyc_s;
-      M.a_mouth = M.a_lls = M.a_in = M.a_out = M.a_fuel = M.a_heat = M.a_work = M.a_Hin = M.a_Hout = M.a_q = M.a_ef = M.a_prun = M.a_pcat = M.a_Tprim = M.a_Tsec = 0;
+      M.a_boxdp = M.a_bback = M.a_mouth = M.a_lls = M.a_in = M.a_out = M.a_fuel = M.a_heat = M.a_work = M.a_Hin = M.a_Hout = M.a_q = M.a_ef = M.a_prun = M.a_pcat = M.a_Tprim = M.a_Tsec = 0;
       while (M.t < tend - 1e-12) { M.step(tend); ++steps; }
       double m1 = M.sysMass(), thru = std::max(M.a_in, 1e-12);
       double bal = (m1 - m0 - (M.a_in - M.a_out + M.a_fuel)) / thru;
@@ -906,6 +1046,7 @@ int main(int argc, char** argv) {
         spread = (hi - lo) / (sa / 6) * 100;
       }
       inl = (M.a_mouth + M.a_lls) / 6 / mref * 100; icv = M.a_lls / 6 / mref * 100;
+      bback = M.a_bback / 6 / mref * 100;
       boxfill = (M.a_in - M.a_mouth - M.a_lls) / 6 / mref * 100; tailpct = M.a_out / (M.a_in + M.a_fuel) * 100;
       prun = M.a_prun / cyc_s / P("p_amb"); pcat = M.a_pcat / cyc_s - P("p_amb");
       change = prev > 0 ? ce / prev - 1 : 1.0;
@@ -920,9 +1061,9 @@ int main(int argc, char** argv) {
     double wall = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
     std::printf("RESULT rpm=%.0f ro=%.4f in=%.1f ex=%.1f a_thr_mm2=%.3f fresh_pct=%.3f total_pct=%.3f residual_pct=%.2f p_ivc_bar=%.4f T_ivc_K=%.1f "
                 "inlet_pct=%.3f runner_p_ratio=%.4f backpressure_bar=%.4f T_evo_K=%.0f T_primary_K=%.0f T_frontpipe_K=%.0f airbox_fill_pct=%.3f tail_over_in_pct=%.4f cyl_spread_pct=%.3f last_change_pct=%.4f cycles=%d converged=%d mass_bal=%.2e energy_bal=%.2e "
-                "cells=%d steps=%ld wall_s=%.2f s_per_cycle=%.3f a_icv_mm2=%.3f icv_pct=%.3f\n",
+                "cells=%d steps=%ld wall_s=%.2f s_per_cycle=%.3f a_icv_mm2=%.3f icv_pct=%.3f mouth_burned_pct=%.3f box_dp_max_pa=%.0f\n",
                 P("rpm"), P("ro"), P("in"), P("ex"), M.a_thr * 1e6, ce, tr, res * 100, pi * 1e-5, Ti, inl, prun, pcat * 1e-5, M.T_evo, M.a_Tprim / cyc_s, M.a_Tsec / cyc_s, boxfill, tailpct, spread, change * 100, cycle, conv ? 1 : 0,
-                worst_bal, worst_ebal, ncells, steps, wall, wall / cycle, M.a_icv * 1e6, icv);
+                worst_bal, worst_ebal, ncells, steps, wall, wall / cycle, M.a_icv * 1e6, icv, bback, M.a_boxdp);
     if (!trace.empty()) {
       M.traceStart((int)P("trace_cyl") - 1);
       for (double tend = M.t + cyc_s; M.t < tend - 1e-12;) M.step(tend);
