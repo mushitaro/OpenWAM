@@ -406,13 +406,16 @@ static Par defaults() {
   // inlet flap (airbox 1 or 3). 0: none.  1: closed, 2: open. With a flap there are two inlet paths to the box: the duct, shut at the
   // box by the closed flap, and a narrow pipe (byp_d x byp_len, from the open air) that is always open. No default dimensions: give them.
   v["flap"] = 0; v["byp_d"] = 0; v["byp_len"] = 0;
-  // shape of what is outside the round inlet (airbox 3). duct_d0 > 0: the duct's open-air end has this diameter and narrows to duct_d
-  // over duct_flare (0: over the whole duct_len), for a bell-mouthed inlet.
+  // shape of what is outside the round inlet (airbox 3). duct_d0 > 0: the duct's open-air end has this diameter (straight for
+  // duct_end) and narrows to duct_d over duct_flare (0: over the whole duct_len), for a bell-mouthed inlet.
   // nose_len > 0: a second path from the open air to the round inlet, beside the duct (the CSL part whose ring is divided by a plate:
   // one half open to the engine bay = the duct, the other half narrowing into a long nose = this pipe). Diameters are those of a round
   // pipe of the same area: nose_d0 at the nose's mouth, nose_d1 where it meets the round inlet; nose_tube_d x nose_tube_len is a
   // straight tube ahead of the mouth (0: none). The closed flap shuts the duct and the nose. No default dimensions: give them.
   v["duct_d0"] = 0; v["duct_flare"] = 0; v["nose_len"] = 0; v["nose_d0"] = 0; v["nose_d1"] = 0; v["nose_tube_d"] = 0; v["nose_tube_len"] = 0;
+  // nose_notch_d > 0: a hole in the nose's wall at its mouth, open to the air (a round hole of this diameter; nose_notch_len is the
+  // length of air that moves with the flow through it). 0: none.
+  v["nose_notch_d"] = 0; v["nose_notch_len"] = 0;
   v["trumpet_len"] = 170; v["trumpet_d0"] = 70; v["bore_itb"] = 52; v["runner_len"] = 70; v["port_in_len"] = 105;
   // equalising rail and idle valve [mm]. rail 0: none (each runner is fed by its own throttle only).
   //   1: rail along the row; a branch pipe from each runner, tap_x after the throttle; return hose from the middle of the rail to the idle valve.
@@ -599,7 +602,7 @@ struct Box3 {
 // ---------------------------------------------------------------- model
 struct Model {
   Engine E; Par P;
-  std::vector<Pipe> duct, byp, nose, box, trumpet, runner, rail, tap, ret, prim, col, mid, xsec, post, rear, res, out, hx, pass, tail;
+  std::vector<Pipe> duct, byp, nose, notch, box, trumpet, runner, rail, tap, ret, prim, col, mid, xsec, post, rear, res, out, hx, pass, tail;
   std::vector<Cyl> cyl; std::vector<Vol> vols; Vol amb_in, amb_ex;   // vols: catalyst cans or muffler chambers, airbox
   // airbox=3: the grid, what each port shows to its pipe end, the mass flows of the step, the enthalpy handed over.
   // The grid takes part in the two stages of a step as the pipes do: the first stage sees the grid at the start of the step; the grid is
@@ -662,7 +665,7 @@ struct Model {
         if (airbox != 3) throw std::runtime_error("duct_d0 needs airbox=3");
         const double lf = P("duct_flare") > 0 ? P("duct_flare") * mm : P("duct_len") * mm;
         if (lf > P("duct_len") * mm + 1e-12) throw std::runtime_error("duct_flare is longer than duct_len");
-        duct[0].build("duct", {{0, P("duct_d0") * mm}, {lf, de}, {P("duct_len") * mm, de}}, {{1e9, Ta}}, P("dx_in"));
+        duct[0].build("duct", {{0, P("duct_d0") * mm}, {l0, P("duct_d0") * mm}, {l0 + lf, de}, {l0 + P("duct_len") * mm, de}}, {{1e9, Ta}}, P("dx_in"));
       } else
       duct[0].build("duct", {{0, P("duct_d") * mm}, {l0, P("duct_d") * mm}, {l0 + P("duct_len") * mm, de}}, {{1e9, Ta}}, P("dx_in"));
       duct[0].fill(pa, Ta, 0);
@@ -683,6 +686,15 @@ struct Model {
         else nose[0].build("nose", {{0, P("nose_d0") * mm}, {ln, P("nose_d1") * mm}}, {{1e9, Ta}}, P("dx_in"));
         nose[0].fill(pa, Ta, 0);
         ends.push_back({&nose[0], 0, &amb_in});
+        if (P("nose_notch_d") > 0) {
+          if (!(P("nose_notch_len") > 0)) throw std::runtime_error("nose_notch_d needs nose_notch_len");
+          const double dn = P("nose_notch_d") * mm;
+          notch.resize(1);
+          notch[0].build("nose_notch", {{0, dn}, {P("nose_notch_len") * mm, dn}}, {{1e9, Ta}}, P("dx_in"));
+          notch[0].fill(pa, Ta, 0);
+          ends.push_back({&notch[0], 0, &amb_in});
+          sideways(&notch[0], 1, nose[0], lt + dn / 2, dn);
+        }
       }
     }
     Vol* boxv = &amb_in;   // what the trumpets of cylinders and the idle valve hose open into (airbox 2: ports instead)
@@ -806,7 +818,7 @@ struct Model {
   }
   std::vector<Pipe*> pipes() {
     std::vector<Pipe*> r;
-    for (auto* g : {&duct, &byp, &nose, &box, &trumpet, &runner, &rail, &tap, &ret, &prim, &col, &mid, &xsec, &post, &rear, &res, &out, &hx, &pass, &tail}) for (auto& p : *g) r.push_back(&p);
+    for (auto* g : {&duct, &byp, &nose, &notch, &box, &trumpet, &runner, &rail, &tap, &ret, &prim, &col, &mid, &xsec, &post, &rear, &res, &out, &hx, &pass, &tail}) for (auto& p : *g) r.push_back(&p);
     return r;
   }
   double theta(double tt) const { return theta0 + E.omega * 180 / PI * tt; }
