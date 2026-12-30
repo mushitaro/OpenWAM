@@ -24,7 +24,7 @@
 | `fac.py` | 2026-12-16 | Factory exhaust topology in the kernel: no crosspipe, unequal front pipes (bank 1 480 mm, bank 2 280 mm from collector to catalyst), H 80 mm after the catalysts. | light_ve_fac | fac_cache.jsonl | light_ve_factory_topology_20261216 |
 | `fac2.py` | 2026-12-16 | Factory exhaust with the owner's dimensions (2026-12-16): no crosspipe, collector to catalyst taper 1190 mm (bank 1) / 880 mm (bank 2), catalyst 300 cpsi, | light_ve_cat | fac2_cache.jsonl | light_ve_factory_topology_owner_dims_20261216 |
 | `fac2b.py` | 2026-12-16 | Factory exhaust (owner's dimensions): colder exhaust walls against BMW's KF_RF_KORR_DRREL.  usage: fac2b.py <budget s> | light_ve_cat | fac2b_cache.jsonl | light_ve_factory_topology_owner_dims_20261216 |
-| `fac3.py` | 2026-12-16 | Section 2 bore 60 mm (owner, 2026-12-16): factory topology against the factory table, and the owner's car (crosspipe, factory catalysts 300 cpsi, H 270 mm after them, no resonator). | light_ve_cat | fac3_cache.jsonl | light_ve_section2_bore60_20261216 |
+| `fac3.py` | 2026-12-16 | Section 2 bore 60 mm (owner, 2026-12-16): factory topology against the factory table, and the owner's car (crosspipe, catalysts at 300 cpsi: the factory figure; the car's own are SACLAM, cell count unknown, owner 2026-12-30; H 270 mm after them, no resonator). | light_ve_cat | fac3_cache.jsonl | light_ve_section2_bore60_20261216 |
 | `fac_report.py` | 2026-12-16 |  |  | fac_cache.jsonl | light_ve_factory_topology_20261216 |
 | `gains.py` | 2026-12-15 |  |  |  |  |
 | `grid_sum.py` | 2026-12-15 |  |  |  |  |
