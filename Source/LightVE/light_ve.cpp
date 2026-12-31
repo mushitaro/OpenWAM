@@ -418,6 +418,16 @@ static Par defaults() {
   v["h_pipe"] = 1; v["h_cross_len"] = 150; v["h_len"] = 200; v["res_offset"] = 800; v["res_len"] = 300; v["res_d"] = 90; v["rear_tail_len"] = 970;
   v["res_join"] = 0;     // box in section 2: 0 = each pipe has its own chamber, 1 = the two chambers are open to each other half-way along
   v["muf_vol_l"] = 46; v["muf_split"] = 0.6; v["pass1_len"] = 1130; v["pass2_len"] = 1930; v["pass_d"] = 65; v["tail_len"] = 150; v["tail_d"] = 68;
+  // muffler 0: the factory case above (two chambers, two pass pipes).  2: none, the section 2 pipes end in the open air.
+  // muffler 1: SACLAM E46 M3 silencer, dimensions read from photographs (README, "サクラムのマフラー"): section 2 pipe -> oval silencer (half of it per bank)
+  //            -> pipe -> round silencer -> pipe with a closed branch -> Y with two tips -> open air. The banks stay apart after the oval silencer.
+  v["muffler"] = 0;
+  v["sac_fill"] = 1;     // 1: the silencers act as chambers of their full section, 0: as plain pipes; between: that share of the chamber takes part (perforated pipe through it)
+  v["sac_join"] = 0;     // 1: the oval silencer is one chamber shared by both banks
+  v["sac_d"] = 51; v["sac_ov_l"] = 5.0; v["sac_ov_len"] = 210; v["sac_p1_len"] = 300; v["sac_rs_l"] = 3.1; v["sac_rs_len"] = 320;   // volumes [l]: oval whole, round each
+  v["sac_p2_len"] = 670; v["sac_p2_len_r"] = 250;   // round silencer -> Y: bank 1 takes the long loop, bank 2 the short pipe
+  v["sac_stub_len"] = 275; v["sac_stub_d"] = 40; v["sac_stub_x"] = 125; v["sac_stub_n"] = 1;   // closed branch, its distance before the Y, on how many banks (0-2)
+  v["sac_y_d"] = 61; v["sac_tip_d"] = 96; v["sac_y_len"] = 170;   // both legs / both tips as one bore of the summed area
   // wall temperatures [K]
   v["Tw_in"] = 313; v["Tw_inport"] = 400; v["Tw_export"] = 873; v["Tw_prim"] = 1073; v["Tw_col"] = 973; v["Tw_sec"] = 653;
   v["Tw_cat"] = 873; v["Tw_rear"] = 633;
@@ -506,9 +516,9 @@ struct Engine {
 // ---------------------------------------------------------------- model
 struct Model {
   Engine E; Par P;
-  std::vector<Pipe> duct, box, trumpet, runner, rail, tap, ret, prim, col, mid, xsec, post, rear, res, out, hx, pass, tail;
+  std::vector<Pipe> duct, box, trumpet, runner, rail, tap, ret, prim, col, mid, xsec, post, rear, res, out, hx, pass, tail, sac;   // sac: pipes of the SACLAM silencer
   std::vector<Cyl> cyl; std::vector<Vol> vols; Vol amb_in, amb_ex;   // vols: catalyst cans or muffler chambers, airbox
-  Junction jc[2]; std::vector<Junction> jx, jh, jr;   // collectors; crosspipe (one 4-way junction or two joints); H-pipe tees
+  Junction jc[2]; std::vector<Junction> jx, jh, jr, js;   // collectors; crosspipe (one 4-way junction or two joints); H-pipe tees; box halves; closed branches of the SACLAM silencer
   struct EndLink { Pipe* p; int side; Vol* v; double area = -1; };  // pipe end <-> volume; area: -1 = open end, 0 = wall
   struct Port { Pipe* p; int side; int i0, i1; Vol v; Pipe* into; double area = -1; };   // pipe end opening sideways into cells [i0, i1) of another pipe; area as in EndLink
   std::vector<Port> ports;
@@ -539,7 +549,9 @@ struct Model {
     vols.resize(airbox == 1 ? 3 : 2);
     const bool hpipe = full && P("h_pipe") != 0;   // h_pipe 0: no balance pipe between the banks (for sensitivity checks)
     const bool rjoin = full && P("res_join") != 0;
-    if (full) { post.resize(2); rear.resize(2); res.resize(rjoin ? 4 : 2); jr.resize(rjoin ? 1 : 0); out.resize(2); hx.resize(hpipe ? 1 : 0); pass.resize(2); tail.resize(2); jh.resize(2); }
+    if (full) { post.resize(2); rear.resize(2); res.resize(rjoin ? 4 : 2); jr.resize(rjoin ? 1 : 0); out.resize(2); hx.resize(hpipe ? 1 : 0); jh.resize(2); }
+    const int muffler = full ? (int)P("muffler") : 0;
+    if (full && muffler == 0) { pass.resize(2); tail.resize(2); }
     amb_in.name = "ambient_in"; amb_in.fixed = true; amb_in.p = pa; amb_in.T = Ta; amb_in.Y = 0;
     amb_ex = amb_in; amb_ex.name = "ambient_ex";
     for (int i = 0; i < 6; ++i) {
@@ -654,7 +666,8 @@ struct Model {
       if (hpipe) { hx[0].build("h_cross", {{0, dhx}, {P("h_cross_len") * mm, dhx}}, {{1e9, P("Tw_rear")}}, P("dx_ex")); hx[0].fill(pa, 650, 1); }
       vols[0].name = "muffler_A"; vols[0].set(pa, 650, 1, vm * P("muf_split"));
       vols[1].name = "muffler_B"; vols[1].set(pa, 650, 1, vm * (1 - P("muf_split")));
-      for (int k = 0; k < 2; ++k) {
+      if (muffler == 1) saclam(); else if (muffler == 2) for (int k = 0; k < 2; ++k) ends.push_back({&out[k], 1, &amb_ex});
+      for (int k = 0; k < 2 && muffler == 0; ++k) {
         pass[k].build(k ? "pass2" : "pass1", {{0, dp}, {P(k ? "pass2_len" : "pass1_len") * mm, dp}}, {{1e9, P("Tw_rear")}}, P("dx_ex"));
         tail[k].build(k ? "tail2" : "tail1", {{0, dt}, {P("tail_len") * mm, dt}}, {{1e9, P("Tw_rear")}}, P("dx_ex"));
         pass[k].fill(pa, 650, 1); tail[k].fill(pa, 650, 1);
@@ -665,9 +678,38 @@ struct Model {
     }
     for (int i = 0; i < 6; ++i) cyl[i].v.set(pa, 350, 0, E.vol(-cyl[i].phase));
   }
+  void saclam() {   // per bank: oval half | pipe | round silencer | pipe + closed branch | Y and tips
+    const double mm = 1e-3, pa = P("p_amb"), dx = P("dx_ex"), Tw = P("Tw_rear"), dp = P("sac_d") * mm;
+    const double fill = P("sac_fill"); const bool join = P("sac_join") != 0;
+    const int stubs = (int)P("sac_stub_n");
+    sac.resize(12); js.resize(2);
+    auto bore = [&](double litre, double len) { 
+      const double full2 = 4 * litre * 1e-3 / (PI * len);
+      return fill >= 1 ? std::sqrt(full2) : fill <= 0 ? dp : std::sqrt(dp * dp + fill * (full2 - dp * dp));
+    };
+    auto pipe = [&](int i, const char* nm, int k, std::vector<std::pair<double, double>> xd) { sac[i].build(std::string(nm) + (k ? "R" : "L"), xd, {{1e9, Tw}}, dx); sac[i].fill(pa, 650, 1); return &sac[i]; };
+    if (join) { vols[0].name = "sac_oval"; vols[0].set(pa, 650, 1, P("sac_ov_l") * 1e-3); }
+    for (int k = 0; k < 2; ++k) {
+      const double lo = P("sac_ov_len") * mm, l1 = P("sac_p1_len") * mm, lr = P("sac_rs_len") * mm, l2 = P(k ? "sac_p2_len_r" : "sac_p2_len") * mm,
+                   xs = P("sac_stub_x") * mm, ly = P("sac_y_len") * mm, ds = P("sac_stub_d") * mm, dy = P("sac_y_d") * mm, dt = P("sac_tip_d") * mm;
+      Pipe* p1 = pipe(6 * k + 1, "sac_mid", k, {{0, dp}, {l1, dp}});
+      if (join) { ends.push_back({&out[k], 1, &vols[0]}); ends.push_back({p1, 0, &vols[0]}); }
+      else {
+        Pipe* ov = pipe(6 * k, "sac_oval", k, {{0, bore(P("sac_ov_l") / 2, lo)}, {lo, bore(P("sac_ov_l") / 2, lo)}});
+        steps.push_back({&out[k], ov}); steps.push_back({ov, p1});
+      }
+      Pipe* rs = pipe(6 * k + 2, "sac_round", k, {{0, bore(P("sac_rs_l"), lr)}, {lr, bore(P("sac_rs_l"), lr)}});
+      Pipe* p2 = pipe(6 * k + 3, "sac_loop", k, {{0, dp}, {l2 - xs, dp}});
+      Pipe* ty = pipe(6 * k + 4, "sac_tail", k, {{0, dp}, {xs, dp}, {xs + 0.25 * ly, dy}, {xs + 0.6 * ly, dy}, {xs + 0.8 * ly, dt}, {xs + ly, dt}});
+      steps.push_back({p1, rs}); steps.push_back({rs, p2});
+      js[k].ends = {{p2, 1}, {ty, 0}};
+      if (stubs > k) { Pipe* st = pipe(6 * k + 5, "sac_branch", k, {{0, ds}, {P("sac_stub_len") * mm, ds}}); js[k].ends.push_back({st, 0}); ends.push_back({st, 1, &amb_ex, 0}); }
+      ends.push_back({ty, 1, &amb_ex});
+    }
+  }
   std::vector<Pipe*> pipes() {
     std::vector<Pipe*> r;
-    for (auto* g : {&duct, &box, &trumpet, &runner, &rail, &tap, &ret, &prim, &col, &mid, &xsec, &post, &rear, &res, &out, &hx, &pass, &tail}) for (auto& p : *g) r.push_back(&p);
+    for (auto* g : {&duct, &box, &trumpet, &runner, &rail, &tap, &ret, &prim, &col, &mid, &xsec, &post, &rear, &res, &out, &hx, &pass, &tail, &sac}) for (auto& p : *g) if (p.n > 0) r.push_back(&p);
     return r;
   }
   double theta(double tt) const { return theta0 + E.omega * 180 / PI * tt; }
@@ -706,6 +748,7 @@ struct Model {
     for (auto& j : jx) junction(j);
     for (auto& j : jh) junction(j);
     for (auto& j : jr) junction(j);
+    for (auto& j : js) junction(j);
     for (auto& st : steps) orifice(st.first, st.second, 1.0);   // throat = the smaller pipe: contraction without loss, expansion without pressure recovery
     for (auto& e : ends) endVol(e.p, e.side, *e.v, e.area >= 0 ? e.area : e.side ? e.p->Af[e.p->n] : e.p->Af[0]);
     for (auto& l : links) volOrifice(*l.a, *l.b, l.area);
