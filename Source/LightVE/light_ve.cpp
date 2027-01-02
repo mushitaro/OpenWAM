@@ -401,7 +401,9 @@ static Par defaults() {
   v["ret_d"] = 21; v["ret_len"] = 550; v["icv_mm2"] = 0;
   // exhaust [mm]
   v["port_ex_len"] = 90; v["prim_len"] = 300; v["prim_d"] = 37.6; v["col_d"] = 65; v["col_len"] = 90;
-  v["xpipe"] = 1; v["xsec_len"] = 30;   // crosspipe: 1 = one 4-way node, 2 = measured 30 mm common section, 0 = independent banks
+  v["xlink_d"] = -1; v["xlink_len"] = 40;   // xpipe 3: bore (negative: the front pipe bore) and length of the link pipe [mm]
+  v["xpipe"] = 1; v["xsec_len"] = 30;   // crosspipe: 1 = one 4-way node, 2 = measured 30 mm common section, 0 = independent banks,
+                                        // 3 = the two front pipes keep their own flow and a short link pipe joins them (built like the H-pipe)
   v["merge"] = 0;                       // 1: collectors and crosspipe section conserve the axial momentum of the merging streams (uses the common section)
                                         // 2: collectors only, 3: crosspipe only (to separate the two effects)
   v["sec_d"] = 52.6; v["sec_len"] = 750; v["mid_len"] = 440;
@@ -506,7 +508,7 @@ struct Engine {
 // ---------------------------------------------------------------- model
 struct Model {
   Engine E; Par P;
-  std::vector<Pipe> duct, box, trumpet, runner, rail, tap, ret, prim, col, mid, xsec, post, rear, res, out, hx, pass, tail;
+  std::vector<Pipe> duct, box, trumpet, runner, rail, tap, ret, prim, col, mid, xsec, xlk, post, rear, res, out, hx, pass, tail;
   std::vector<Cyl> cyl; std::vector<Vol> vols; Vol amb_in, amb_ex;   // vols: catalyst cans or muffler chambers, airbox
   Junction jc[2]; std::vector<Junction> jx, jh, jr;   // collectors; crosspipe (one 4-way junction or two joints); H-pipe tees
   struct EndLink { Pipe* p; int side; Vol* v; double area = -1; };  // pipe end <-> volume; area: -1 = open end, 0 = wall
@@ -606,6 +608,10 @@ struct Model {
       jx[0].ends.push_back({&xsec[0], 0}); jx[1].ends.push_back({&xsec[0], 1});
       if (merge_x) jx[0].common = jx[1].common = 0;
     }
+    if (xp == 3) {
+      const double dl = (P("xlink_d") > 0 ? P("xlink_d") : P("sec_d")) * mm;
+      xlk.resize(1); xlk[0].build("xlink", {{0, dl}, {P("xlink_len") * mm, dl}}, {{1e9, P("Tw_sec")}}, P("dx_ex")); xlk[0].fill(pa, 750, 1);
+    }
     for (int b = 0; b < 2; ++b) {
       const std::string sd = b ? "R" : "L";
       double lc = P("col_len") * mm, ls = ((b && P("sec_len_r") >= 0 ? P("sec_len_r") : P("sec_len")) + P("ex_delay")) * mm, cone = 0.04;   // collector body, 40 mm cone, front pipe
@@ -646,7 +652,7 @@ struct Model {
       if (merge_c) jc[b].common = 3;
       if (xp == 2) { jx[0].ends.push_back({&col[b], 1}); jx[1].ends.push_back({&mid[b], 0}); }
       else if (xp == 1) { jx.resize(1); jx[0].ends.push_back({&col[b], 1}); jx[0].ends.push_back({&mid[b], 0}); }
-      else { jx.resize(2); jx[b].ends = {{&col[b], 1}, {&mid[b], 0}}; }
+      else { jx.resize(2); jx[b].ends = {{&col[b], 1}, {&mid[b], 0}}; if (xp == 3) jx[b].ends.push_back({&xlk[0], b}); }
     }
     if (full) {
       const double d2 = P("sec2_d") * mm, dp = P("pass_d") * mm, dt = P("tail_d") * mm, vm = P("muf_vol_l") * 1e-3;
@@ -667,7 +673,7 @@ struct Model {
   }
   std::vector<Pipe*> pipes() {
     std::vector<Pipe*> r;
-    for (auto* g : {&duct, &box, &trumpet, &runner, &rail, &tap, &ret, &prim, &col, &mid, &xsec, &post, &rear, &res, &out, &hx, &pass, &tail}) for (auto& p : *g) r.push_back(&p);
+    for (auto* g : {&duct, &box, &trumpet, &runner, &rail, &tap, &ret, &prim, &col, &mid, &xsec, &xlk, &post, &rear, &res, &out, &hx, &pass, &tail}) for (auto& p : *g) r.push_back(&p);
     return r;
   }
   double theta(double tt) const { return theta0 + E.omega * 180 / PI * tt; }
@@ -774,6 +780,11 @@ struct Model {
     tr_cyl = k; const int b = k / 3;
     probes = {{"in_mouth", &trumpet[k], 0}, {"in_port", &runner[k], runner[k].n - 1}, {"ex_port", &prim[k], 0},
               {"prim_end", &prim[k], prim[k].n - 1}, {"front_end", &col[b], col[b].n - 1}, {"after_cross", &mid[b], 0}};
+    if (!post.empty()) {   // the two H-pipe tees and the middle of the H pipe; the two sides of the crosspipe
+      probes.push_back({"before_h", &post[b], post[b].n - 1}); probes.push_back({"before_h_other", &post[1 - b], post[1 - b].n - 1});
+      probes.push_back({"after_cross_other", &mid[1 - b], 0});
+      if (!hx.empty()) probes.push_back({"h_mid", &hx[0], hx[0].n / 2});
+    }
     tr.assign(720 * (1 + TRC + 4 * probes.size()), 0.0);
   }
   void traceAdd(double wdt) {
