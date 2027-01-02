@@ -105,6 +105,7 @@ struct Pipe {
   std::vector<double> rho, u, p, Y, T, c;             // primitives
   double FL[4] = {0, 0, 0, 0}, FR[4] = {0, 0, 0, 0};  // end fluxes in +x direction
   double heat = 0;                                    // wall heat rate of the current stage (W, into gas)
+  std::vector<double> hm;                             // per cell: multiplier on the wall heat transfer (exhaust pipes: ex_heat...)
   std::vector<double> Ks, Hs, Ts;                     // catalyst substrate cells: laminar resistance and heat exchange [1/m2], substrate temperature [K] (empty: none)
   // prof: (x [m], diameter [m]) breakpoints, tw: (x_end [m], wall temperature [K]) segments
   void build(const std::string& nm, const std::vector<std::pair<double, double>>& prof,
@@ -122,7 +123,7 @@ struct Pipe {
         }
       return prof.back().second;
     };
-    Af.resize(n + 1); Vc.resize(n); Dc.resize(n); Tw.resize(n);
+    Af.resize(n + 1); Vc.resize(n); Dc.resize(n); Tw.resize(n); hm.assign(n, 1.0);
     for (int i = 0; i <= n; ++i) Af[i] = PI / 4 * sqr(dia(i * dx));
     for (int i = 0; i < n; ++i) {
       const int sub = 8; double v = 0;                // cell volume by sub-sampling the profile
@@ -423,6 +424,10 @@ static Par defaults() {
   // wall temperatures [K]
   v["Tw_in"] = 313; v["Tw_inport"] = 400; v["Tw_export"] = 873; v["Tw_prim"] = 1073; v["Tw_col"] = 973; v["Tw_sec"] = 653;
   v["Tw_cat"] = 873; v["Tw_rear"] = 633;
+  // wall heat transfer of the exhaust pipes (the cylinder's exhaust valve to the tailpipes), as a multiple of the Reynolds analogy for steady pipe flow.
+  // 1 = the earlier results. Friction is not changed. Measured values in engine exhaust pipes are higher (pulsating flow): see the README.
+  // Per section (negative: ex_heat): the port in the head, the header primaries, the collector to the catalyst (with the crosspipe), behind the catalyst.
+  v["ex_heat"] = 1; v["ex_heat_port"] = -1; v["ex_heat_prim"] = -1; v["ex_heat_col"] = -1; v["ex_heat_rear"] = -1;
   return P;
 }
 
@@ -670,6 +675,13 @@ struct Model {
       }
     }
     for (int i = 0; i < 6; ++i) cyl[i].v.set(pa, 350, 0, E.vol(-cyl[i].phase));
+    {
+      auto hv = [&](const char* k) { return P(k) >= 0 ? P(k) : P("ex_heat"); };
+      const double lport = P("port_ex_len") * 1e-3;
+      for (auto& p : prim) for (int i = 0; i < p.n; ++i) p.hm[i] = (i + 0.5) * p.dx <= lport ? hv("ex_heat_port") : hv("ex_heat_prim");
+      for (auto* g : {&col, &mid, &xsec, &xlk}) for (auto& p : *g) p.hm.assign(p.n, hv("ex_heat_col"));
+      for (auto* g : {&post, &rear, &res, &out, &hx, &pass, &tail}) for (auto& p : *g) p.hm.assign(p.n, hv("ex_heat_rear"));
+    }
   }
   std::vector<Pipe*> pipes() {
     std::vector<Pipe*> r;
@@ -743,7 +755,7 @@ struct Model {
         double D = p->Dc[i], mu = 1.458e-6 * p->T[i] * std::sqrt(p->T[i]) / (p->T[i] + 110.4);   // Sutherland
         double Re = std::max(1.0, p->rho[i] * std::fabs(p->u[i]) * D / mu);
         double fr = std::max(64.0 / Re, 0.316 / std::sqrt(std::sqrt(Re)));                           // laminar / Blasius
-        double wet = PI * D * p->dx, q = fr / 8 * p->rho[i] * std::fabs(p->u[i]) * g.cp * (p->Tw[i] - p->T[i]) * wet;
+        double wet = PI * D * p->dx, q = p->hm[i] * fr / 8 * p->rho[i] * std::fabs(p->u[i]) * g.cp * (p->Tw[i] - p->T[i]) * wet;
         d[1] += p->p[i] * (p->Af[i + 1] - p->Af[i]) - fr / 8 * p->rho[i] * p->u[i] * std::fabs(p->u[i]) * wet;
         d[2] += q; p->heat += q;
         if (!p->Ks.empty() && p->Ks[i] > 0) {   // catalyst substrate
@@ -768,6 +780,9 @@ struct Model {
   double a_in = 0, a_out = 0, a_fuel = 0, a_heat = 0, a_work = 0, a_Hin = 0, a_Hout = 0, a_q = 0, a_ef = 0;
   double a_prun = 0, a_pcat = 0;   // time integrals of the runner pressure (throttle side) and the pressure upstream of the crosspipe
   double a_Tprim = 0, a_Tsec = 0, T_evo = 0;   // time integrals of gas temperature (primary middle, front pipe middle); cylinder T at exhaust opening
+  // gas temperature as a body in the stream takes it: weighted by the mass flux past it (the wall heat transfer coefficient is proportional to it to first
+  // order). Rear header (cylinders 4-6), where the exhaust temperature sensor sits: middle of a primary, its end, the first cell behind the junction.
+  double a_Ts[3] = {0, 0, 0}, a_ws[3] = {0, 0, 0};
   double sysMass() { double s = 0; for (Pipe* p : pipes()) s += p->mass(); for (auto& c : cyl) s += c.v.ma + c.v.mb; for (auto& v : vols) s += v.ma + v.mb; return s; }
   double sysEnergy() { double s = 0; for (Pipe* p : pipes()) s += p->energy(); for (auto& c : cyl) s += c.v.U; for (auto& v : vols) s += v.U; return s; }
   // Record of one cylinder over one cycle: time means in 1 deg bins of its crank angle (0 = gas exchange TDC).
@@ -821,6 +836,10 @@ struct Model {
     if (!ret.empty()) a_lls -= wdt * ret[0].FR[0];
     for (auto& p : col) a_pcat += wdt * p.p[p.n - 1] / 2;   // pressure just upstream of the crosspipe
     a_Tprim += wdt * prim[0].T[prim[0].n / 2]; a_Tsec += wdt * col[0].T[col[0].n / 2];
+    {
+      const Pipe* sp[3] = {&prim[3], &prim[3], &col[1]}; const int si[3] = {prim[3].n / 2, prim[3].n - 1, 0};
+      for (int k = 0; k < 3; ++k) { double w = wdt * sp[k]->rho[si[k]] * std::fabs(sp[k]->u[si[k]]); a_ws[k] += w; a_Ts[k] += w * sp[k]->T[si[k]]; }
+    }
     for (Pipe* p : pipes()) a_heat += wdt * p->heat;
     for (auto& m : mid) for (size_t i = 0; i < m.Ts.size(); ++i) if (m.Ks[i] > 0) m.Ts[i] += wdt / P("cat_tau") * (m.T[i] - m.Ts[i]);
     for (auto& c : cyl) { a_heat -= wdt * c.heat; a_work += wdt * c.work; }
@@ -905,6 +924,7 @@ int main(int argc, char** argv) {
     for (cycle = 1; cycle <= (int)P("cycles"); ++cycle) {
       double m0 = M.sysMass(), e0 = M.sysEnergy(), tend = cycle * cyc_s;
       M.a_mouth = M.a_lls = M.a_in = M.a_out = M.a_fuel = M.a_heat = M.a_work = M.a_Hin = M.a_Hout = M.a_q = M.a_ef = M.a_prun = M.a_pcat = M.a_Tprim = M.a_Tsec = 0;
+      for (int k = 0; k < 3; ++k) M.a_Ts[k] = M.a_ws[k] = 0;
       while (M.t < tend - 1e-12) { M.step(tend); ++steps; }
       double m1 = M.sysMass(), thru = std::max(M.a_in, 1e-12);
       double bal = (m1 - m0 - (M.a_in - M.a_out + M.a_fuel)) / thru;
@@ -930,9 +950,10 @@ int main(int argc, char** argv) {
     if (cycle > (int)P("cycles")) cycle = (int)P("cycles");
     double wall = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
     std::printf("RESULT rpm=%.0f ro=%.4f in=%.1f ex=%.1f a_thr_mm2=%.3f fresh_pct=%.3f total_pct=%.3f residual_pct=%.2f p_ivc_bar=%.4f T_ivc_K=%.1f "
-                "inlet_pct=%.3f runner_p_ratio=%.4f backpressure_bar=%.4f T_evo_K=%.0f T_primary_K=%.0f T_frontpipe_K=%.0f airbox_fill_pct=%.3f tail_over_in_pct=%.4f cyl_spread_pct=%.3f last_change_pct=%.4f cycles=%d converged=%d mass_bal=%.2e energy_bal=%.2e "
+                "inlet_pct=%.3f runner_p_ratio=%.4f backpressure_bar=%.4f T_evo_K=%.0f T_primary_K=%.0f T_frontpipe_K=%.0f T_flow_primary_K=%.0f T_flow_primary_end_K=%.0f T_flow_collector_K=%.0f airbox_fill_pct=%.3f tail_over_in_pct=%.4f cyl_spread_pct=%.3f last_change_pct=%.4f cycles=%d converged=%d mass_bal=%.2e energy_bal=%.2e "
                 "cells=%d steps=%ld wall_s=%.2f s_per_cycle=%.3f a_icv_mm2=%.3f icv_pct=%.3f\n",
-                P("rpm"), P("ro"), P("in"), P("ex"), M.a_thr * 1e6, ce, tr, res * 100, pi * 1e-5, Ti, inl, prun, pcat * 1e-5, M.T_evo, M.a_Tprim / cyc_s, M.a_Tsec / cyc_s, boxfill, tailpct, spread, change * 100, cycle, conv ? 1 : 0,
+                P("rpm"), P("ro"), P("in"), P("ex"), M.a_thr * 1e6, ce, tr, res * 100, pi * 1e-5, Ti, inl, prun, pcat * 1e-5, M.T_evo, M.a_Tprim / cyc_s, M.a_Tsec / cyc_s,
+                M.a_Ts[0] / M.a_ws[0], M.a_Ts[1] / M.a_ws[1], M.a_Ts[2] / M.a_ws[2], boxfill, tailpct, spread, change * 100, cycle, conv ? 1 : 0,
                 worst_bal, worst_ebal, ncells, steps, wall, wall / cycle, M.a_icv * 1e6, icv);
     if (!trace.empty()) {
       M.traceStart((int)P("trace_cyl") - 1);
